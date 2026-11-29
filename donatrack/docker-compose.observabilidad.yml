@@ -1,0 +1,145 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Entrega 7 · Observabilidad, monitoreo proactivo y autorestart.
+#
+# Se usa COMBINADO con el compose principal, sin modificarlo:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up --build
+#
+# Agrega:
+#   Prometheus  :9090   métricas y reglas de alerta         (observabilidad + monitoreo)
+#   Grafana     :3000   tableros (usuario admin / GRAFANA_PASSWORD, por defecto "donatrack")
+#   Zipkin      :9411   trazas distribuidas
+#   Loki        (3100)  almacén de logs, interno
+#   Promtail            lee los logs de los contenedores y los manda a Loki
+#   Autoheal            reinicia los contenedores que el healthcheck marca como unhealthy
+#
+# y ajusta servicio-notificaciones (healthcheck, política de reinicio, logs en JSON, gRPC) y
+# RabbitMQ (plugin de métricas para ver la profundidad de la cola).
+# ══════════════════════════════════════════════════════════════════════════════
+services:
+
+  servicio-notificaciones:
+    # Política de reinicio ante FALLO DEL PROCESO (se cae, lo mata el kernel por memoria, etc.).
+    restart: unless-stopped
+    # Reinicio ante FALLO DE SALUD: el proceso sigue pero no responde (colgado, deadlock).
+    # Docker solo marca unhealthy; quien reinicia es el contenedor autoheal, por esta etiqueta.
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    ports:
+      # gRPC. El de Actuator (8089) NO se publica: solo lo ven Prometheus y el healthcheck.
+      - "9094:9094"
+    environment:
+      - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
+      # Logs en JSON con traceId y spanId: así los entiende Loki y se enlazan con las trazas.
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
+      - GRPC_PUERTO=9094
+    healthcheck:
+      # Liveness (no readiness): ver el comentario del HEALTHCHECK en el Dockerfile.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8089/actuator/health/liveness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    # Tiempo para terminar los envíos en curso antes de que Docker corte el proceso.
+    stop_grace_period: 30s
+    depends_on:
+      zipkin:
+        condition: service_started
+
+  rabbitmq:
+    volumes:
+      # Habilita rabbitmq_prometheus (puerto 15692) además del panel de administración.
+      - ./observabilidad/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: donatrack-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observabilidad/prometheus/alertas.yml:/etc/prometheus/alertas.yml:ro
+      - datos-prometheus:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    restart: unless-stopped
+    networks:
+      - donatrack-net
+
+  zipkin:
+    image: openzipkin/zipkin:3
+    container_name: donatrack-zipkin
+    ports:
+      - "9411:9411"
+    restart: unless-stopped
+    networks:
+      - donatrack-net
+
+  loki:
+    image: grafana/loki:3.1.1
+    container_name: donatrack-loki
+    command: ["-config.file=/etc/loki/loki-config.yml"]
+    volumes:
+      - ./observabilidad/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - datos-loki:/loki
+    restart: unless-stopped
+    networks:
+      - donatrack-net
+
+  promtail:
+    image: grafana/promtail:3.1.1
+    container_name: donatrack-promtail
+    command: ["-config.file=/etc/promtail/promtail-config.yml"]
+    volumes:
+      - ./observabilidad/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      # Solo lectura: promtail necesita listar contenedores y leer sus logs, no modificarlos.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+    restart: unless-stopped
+    networks:
+      - donatrack-net
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: donatrack-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # Solo para desarrollo. Con otro valor en .env (GRAFANA_PASSWORD) no queda la clave por defecto.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-donatrack}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observabilidad/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observabilidad/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - datos-grafana:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+      - zipkin
+    restart: unless-stopped
+    networks:
+      - donatrack-net
+
+  # Reinicia los contenedores con la etiqueta autoheal=true cuando están unhealthy.
+  # Necesita escribir en el socket de Docker (para ejecutar el restart): es la contracara de
+  # tener autorestart, y por eso solo se incluye en este compose de observabilidad.
+  autoheal:
+    image: willfarrell/autoheal:1.2.0
+    container_name: donatrack-autoheal
+    environment:
+      AUTOHEAL_CONTAINER_LABEL: autoheal
+      AUTOHEAL_INTERVAL: "10"
+      AUTOHEAL_START_PERIOD: "60"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: always
+    network_mode: none
+
+volumes:
+  datos-prometheus:
+  datos-grafana:
+  datos-loki:

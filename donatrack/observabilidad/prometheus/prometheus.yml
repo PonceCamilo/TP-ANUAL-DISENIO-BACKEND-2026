@@ -1,0 +1,29 @@
+# Entrega 7 · Prometheus: de dónde se leen las métricas y qué reglas de alerta se evalúan.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alertas.yml
+
+scrape_configs:
+  # Servicio de Notificaciones: Actuator en el puerto 8089, que solo existe dentro de la red
+  # de Docker (no está publicado en el host). Si deja de responder, la métrica "up" pasa a 0.
+  - job_name: servicio-notificaciones
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-notificaciones:8089"]
+        labels:
+          servicio: notificaciones
+
+  # RabbitMQ: profundidad de la cola de notificaciones (si crece, el consumidor no da abasto o está caído).
+  - job_name: rabbitmq
+    metrics_path: /metrics/detailed
+    params:
+      family: ["queue_coarse_metrics"]
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

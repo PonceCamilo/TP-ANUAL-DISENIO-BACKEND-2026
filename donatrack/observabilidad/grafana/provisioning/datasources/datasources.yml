@@ -1,0 +1,29 @@
+# Entrega 7 · Grafana arranca con los tres orígenes de datos ya conectados.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+
+  # Logs. El campo derivado convierte cada traceId del log en un enlace a su traza en Zipkin.
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    jsonData:
+      derivedFields:
+        - name: Traza
+          datasourceUid: zipkin
+          matcherRegex: '"traceId":"(\w+)"'
+          url: "$${__value.raw}"
+
+  # Trazas distribuidas.
+  - name: Zipkin
+    uid: zipkin
+    type: zipkin
+    access: proxy
+    url: http://zipkin:9411
