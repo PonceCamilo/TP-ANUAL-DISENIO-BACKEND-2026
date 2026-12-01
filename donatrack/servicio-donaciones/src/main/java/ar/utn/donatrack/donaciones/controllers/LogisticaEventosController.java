@@ -48,11 +48,12 @@ public class LogisticaEventosController {
     @Operation(
             summary = "El chofer inició la ruta",
             description = "Las donaciones de la ruta pasan a EN_TRASLADO y se avisa a sus donantes y entidades con el "
-                    + "link al mapa de seguimiento. Si una donación no puede pasar, no pasa ninguna.",
+                    + "link al mapa de seguimiento. Si una donación no puede pasar, no pasa ninguna. Los ids que "
+                    + "Donaciones no conoce se ignoran (quedan en el log).",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Aviso procesado (o repetido, sin cambios)"),
                     @ApiResponse(responseCode = "400", description = "Aviso incompleto"),
-                    @ApiResponse(responseCode = "404", description = "Alguna donación de la ruta no existe"),
+                    @ApiResponse(responseCode = "404", description = "Ninguna donación de la ruta existe"),
                     @ApiResponse(responseCode = "422", description = "Alguna donación no está lista para entregar")
             }
     )
