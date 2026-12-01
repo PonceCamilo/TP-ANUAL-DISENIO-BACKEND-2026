@@ -86,6 +86,13 @@ class LimiteDeSolicitudesHttpTest {
     }
 
     @Test
+    @DisplayName("El mensaje dice \"1 segundo\" en singular")
+    void singular() {
+        org.assertj.core.api.Assertions.assertThat(LimiteDeSolicitudes.segundos(1)).isEqualTo("1 segundo");
+        org.assertj.core.api.Assertions.assertThat(LimiteDeSolicitudes.segundos(2)).isEqualTo("2 segundos");
+    }
+
+    @Test
     @DisplayName("Dos cuentas que llegan por el mismo front (misma IP) no comparten el cupo")
     void porCuenta() throws Exception {
         for (int i = 0; i < 3; i++) {

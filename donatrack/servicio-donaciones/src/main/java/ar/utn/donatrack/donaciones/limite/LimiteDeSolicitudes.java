@@ -128,7 +128,11 @@ public class LimiteDeSolicitudes {
         respuesta.setContentType(MediaType.APPLICATION_JSON_VALUE);
         respuesta.setCharacterEncoding(StandardCharsets.UTF_8.name());
         json.writeValue(respuesta.getOutputStream(), ErrorResponseDTO.de(HttpStatus.TOO_MANY_REQUESTS,
-                "Hiciste demasiados pedidos seguidos. Probá de nuevo en " + espera + " segundos."));
+                "Hiciste demasiados pedidos seguidos. Probá de nuevo en " + segundos(espera) + "."));
+    }
+
+    static String segundos(long cantidad) {
+        return cantidad == 1 ? "1 segundo" : cantidad + " segundos";
     }
 
     private record Cupo(Politica politica, String cliente) {
