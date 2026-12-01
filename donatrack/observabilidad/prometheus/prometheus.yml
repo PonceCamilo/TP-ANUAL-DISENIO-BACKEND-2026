@@ -5,6 +5,7 @@ global:
 
 rule_files:
   - /etc/prometheus/alertas.yml
+  - /etc/prometheus/alertas-donaciones.yml
 
 scrape_configs:
   # Servicio de Notificaciones: Actuator en el puerto 8089, que solo existe dentro de la red
@@ -15,6 +16,14 @@ scrape_configs:
       - targets: ["servicio-notificaciones:8089"]
         labels:
           servicio: notificaciones
+
+  # Servicio de Donaciones: Actuator en el puerto 8089, interno de la red de Docker.
+  - job_name: servicio-donaciones
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-donaciones:8089"]
+        labels:
+          servicio: donaciones
 
   # RabbitMQ: profundidad de la cola de notificaciones (si crece, el consumidor no da abasto o está caído).
   - job_name: rabbitmq

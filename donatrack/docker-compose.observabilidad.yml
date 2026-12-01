@@ -47,6 +47,21 @@ services:
       zipkin:
         condition: service_started
 
+  servicio-donaciones:
+    # Reinicio si el proceso se cae; si sigue vivo pero no responde, lo reinicia autoheal
+    # (el healthcheck está en su Dockerfile).
+    restart: unless-stopped
+    stop_grace_period: 30s
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    environment:
+      # Puerto de Actuator, sin publicar: solo lo lee Prometheus por la red interna.
+      - MANAGEMENT_PORT=8089
+      - ZIPKIN_EXPORTAR=true
+      - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
+
   rabbitmq:
     volumes:
       # Habilita rabbitmq_prometheus (puerto 15692) además del panel de administración.
@@ -60,6 +75,7 @@ services:
     volumes:
       - ./observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observabilidad/prometheus/alertas.yml:/etc/prometheus/alertas.yml:ro
+      - ./observabilidad/prometheus/alertas-donaciones.yml:/etc/prometheus/alertas-donaciones.yml:ro
       - datos-prometheus:/prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml

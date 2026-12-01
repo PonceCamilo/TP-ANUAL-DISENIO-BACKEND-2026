@@ -134,6 +134,9 @@ services:
       # Autenticación. Se piden con el primer token, así que Donaciones no
       # necesita esperar a que ese servicio arranque.
       - donaciones.seguridad.claves-publicas-url=http://servicio-autenticacion:8088/api/autenticacion/claves-publicas
+      # Entrega 7: clave que tiene que traer el broker en /logistica/eventos. Vacía,
+      # no se pide: se enciende cuando el broker la mande.
+      - donaciones.seguridad.clave-eventos=${DONACIONES_CLAVE_EVENTOS:-}
       # Requisito 20: las personas que carga la administración (CSV o alta
       # manual) reciben una cuenta en Autenticación para activar. Se avisa con
       # la clave entre servicios, la misma que tiene Autenticación.
