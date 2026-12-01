@@ -1041,7 +1041,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"descripcionGeneral\": \"Campania alimentos invierno\",\n  \"fechaInicio\": \"2026-08-27\",\n  \"fechaFin\": \"2026-12-31\"\n}",
+                  "raw": "{\n  \"descripcionGeneral\": \"Campania alimentos invierno\",\n  \"fechaInicio\": \"{{campaniaInicio}}\",\n  \"fechaFin\": \"{{campaniaFin}}\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1050,6 +1050,18 @@
                 }
               },
               "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Fechas relativas: la de inicio no puede estar en el pasado.",
+                      "const dia = d => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);",
+                      "pm.collectionVariables.set('campaniaInicio', dia(1));",
+                      "pm.collectionVariables.set('campaniaFin', dia(120));"
+                    ]
+                  }
+                },
                 {
                   "listen": "test",
                   "script": {
@@ -1393,7 +1405,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"Donacion demo integrada\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"fideos.png\",\n      \"cantidad\": 1,\n      \"unidad\": \"paquete\",\n      \"esNuevo\": true\n    }\n  ]\n}",
+                  "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"Donacion demo integrada\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"https://ejemplo.com/fideos.png\",\n      \"cantidad\": 1,\n      \"unidad\": \"paquete\",\n      \"esNuevo\": true\n    }\n  ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1647,7 +1659,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"subcategoria\": \"Alimentos\",\n  \"descripcion\": \"Arroz actualizado\",\n  \"foto\": \"arroz.png\",\n  \"cantidad\": 2,\n  \"unidad\": \"paquete\",\n  \"esNuevo\": true,\n  \"fechaVencimiento\": \"2027-01-31\"\n}",
+                  "raw": "{\n  \"subcategoria\": \"Alimentos\",\n  \"descripcion\": \"Arroz actualizado\",\n  \"foto\": \"https://ejemplo.com/arroz.png\",\n  \"cantidad\": 2,\n  \"unidad\": \"paquete\",\n  \"esNuevo\": true\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1964,6 +1976,11 @@
                   {
                     "key": "Content-Type",
                     "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
                   }
                 ],
                 "url": {
@@ -2013,6 +2030,11 @@
                   {
                     "key": "Content-Type",
                     "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
                   }
                 ],
                 "url": {
@@ -2062,6 +2084,11 @@
                   {
                     "key": "Content-Type",
                     "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
                   }
                 ],
                 "url": {
@@ -2209,6 +2236,316 @@
                   "type": "noauth"
                 }
               }
+            }
+          ]
+        },
+        {
+          "name": "Entrega 7: monitoreo, seguridad y límite",
+          "item": [
+            {
+              "name": "Salud",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/actuator/health",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "actuator",
+                    "health"
+                  ]
+                },
+                "description": "La consulta también el broker de logística.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('El servicio está UP', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  pm.expect(pm.response.json().status).to.eql('UP');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Liveness",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/actuator/health/liveness",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "actuator",
+                    "health",
+                    "liveness"
+                  ]
+                },
+                "description": "La usa el healthcheck del contenedor. No mira la base.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('El servicio está UP', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  pm.expect(pm.response.json().status).to.eql('UP');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Readiness",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/actuator/health/readiness",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "actuator",
+                    "health",
+                    "readiness"
+                  ]
+                },
+                "description": "Incluye la base: si se cae, responde 503.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('El servicio está UP', function () {",
+                      "  pm.response.to.have.status(200);",
+                      "  pm.expect(pm.response.json().status).to.eql('UP');",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Las métricas no se leen desde afuera",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/actuator/prometheus",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "actuator",
+                    "prometheus"
+                  ]
+                },
+                "description": "401 sin el compose de observabilidad (piden token de administración); 404 con él, porque están en otro puerto que no se publica.",
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('401 o 404: no son públicas', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([401, 404]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Aviso del broker sin la clave",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/logistica/eventos/inicio-ruta",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "logistica",
+                    "eventos",
+                    "inicio-ruta"
+                  ]
+                },
+                "description": "Con DONACIONES_CLAVE_EVENTOS configurada responde 401. Sin configurar entra, y da 404 porque la donación no existe.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idRuta\": \"00000000-0000-0000-0000-000000000001\",\n  \"idsDonaciones\": [\n    \"00000000-0000-0000-0000-000000000002\"\n  ],\n  \"urlMapaInteractivo\": \"https://maps.example.com/ruta-demo\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const pideClave = !!pm.variables.get('claveEventos');",
+                      "pm.test(pideClave ? 'Sin la clave: 401' : 'Clave sin configurar: entra (404)', function () {",
+                      "  pm.response.to.have.status(pideClave ? 401 : 404);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Aviso del broker con la clave",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/logistica/eventos/inicio-ruta",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "logistica",
+                    "eventos",
+                    "inicio-ruta"
+                  ]
+                },
+                "description": "Pasa la seguridad: responde 404 porque la donación no existe.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idRuta\": \"00000000-0000-0000-0000-000000000001\",\n  \"idsDonaciones\": [\n    \"00000000-0000-0000-0000-000000000002\"\n  ],\n  \"urlMapaInteractivo\": \"https://maps.example.com/ruta-demo\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Entra: 404, la donación no existe', function () {",
+                      "  pm.response.to.have.status(404);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Superar el límite de escrituras (429)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones"
+                  ]
+                },
+                "description": "Manda 70 pedidos vacíos (400) con la cuenta de administración. El cupo es de 60 por minuto, así que los últimos dan 429. Después, esa cuenta no puede escribir en Donaciones por unos segundos.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Al pasarse responde 429 con Retry-After', function (done) {",
+                      "  let faltan = 70, rechazada = null;",
+                      "  for (let i = 0; i < 70; i++) {",
+                      "    pm.sendRequest({",
+                      "      url: pm.variables.replaceIn('{{baseUrlDonaciones}}/donaciones'), method: 'POST',",
+                      "      header: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + pm.variables.replaceIn('{{token}}') },",
+                      "      body: { mode: 'raw', raw: '{}' }",
+                      "    }, function (error, respuesta) {",
+                      "      if (!error && respuesta.code === 429) { rechazada = respuesta; }",
+                      "      if (--faltan === 0) {",
+                      "        try {",
+                      "          pm.expect(rechazada, 'ninguna dio 429').to.not.equal(null);",
+                      "          pm.expect(rechazada.headers.get('Retry-After')).to.be.a('string');",
+                      "          done();",
+                      "        } catch (e) { done(e); }",
+                      "      }",
+                      "    });",
+                      "  }",
+                      "});"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         }
@@ -4003,6 +4340,10 @@
     },
     {
       "key": "claveFrontend",
+      "value": ""
+    },
+    {
+      "key": "claveEventos",
       "value": ""
     }
   ],
