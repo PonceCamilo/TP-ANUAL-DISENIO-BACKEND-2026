@@ -33,3 +33,20 @@ La configuración de Prometheus, Grafana, Loki y Zipkin está en `observabilidad
 docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up --build
 # Grafana :3000 · Prometheus :9090 · Zipkin :9411 · gRPC :9094
 ```
+
+## Entrega 7 · Observabilidad y seguridad (servicio de donaciones)
+Mismo stack (`docker-compose.observabilidad.yml`), con Donaciones sumado:
+
+| | Donaciones |
+|---|---|
+| Métricas (Prometheus) | `servicio-donaciones:8089/actuator/prometheus` (interno); propias: donaciones por estado, avisos sin enviar y su espera, rechazos del límite |
+| Tablero de Grafana | **DonaTrack · Servicio de Donaciones** |
+| Alertas | 11 reglas en `observabilidad/prometheus/alertas-donaciones.yml`; Alertmanager (:9093) manda por mail las críticas y altas si hay `MAIL_*` en el `.env` |
+| Trazas | Zipkin: pedido → bandeja de salida → Incentivos / Notificaciones / Autenticación, en la misma traza |
+| Logs | JSON con `traceId` a Loki (Promtail); en Grafana, `{servicio="servicio-donaciones"}` |
+| Autorestart | liveness en el puerto de la API + autoheal + `restart: unless-stopped`; también PostgreSQL y RabbitMQ |
+| Rate limiting | por IP (3000/min) y por cuenta: lecturas 300, escrituras 60, importación CSV 5; públicos 600 por IP; 429 con `Retry-After` |
+| Seguridad | clave del broker en `/logistica/eventos` (`DONACIONES_CLAVE_EVENTOS`, apagada hasta que el broker la mande); contenedor sin root |
+| gRPC / GraphQL | no en Donaciones (lo cubren Logística y Notificaciones) |
+
+Detalle, cómo probar cada punto y qué tienen que hacer los demás servicios: [`servicio-donaciones/docs/ENTREGA-7.md`](servicio-donaciones/docs/ENTREGA-7.md). Decisiones: sección 11 de [`DiagramaDeClases/Donaciones/justificaciones-donaciones.md`](DiagramaDeClases/Donaciones/justificaciones-donaciones.md).
