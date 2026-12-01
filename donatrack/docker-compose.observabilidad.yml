@@ -62,7 +62,19 @@ services:
       - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
       - LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
 
+  # La base y la cola de las que dependen Donaciones (y otros servicios) también se
+  # reinician: si se cae PostgreSQL, Donaciones no se reinicia (no serviría de nada,
+  # su liveness no mira la base) y queda sin poder atender hasta que la base vuelva.
+  # Las dos ya tienen healthcheck en el compose principal.
+  postgres:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+
   rabbitmq:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
     volumes:
       # Habilita rabbitmq_prometheus (puerto 15692) ademÃ¡s del panel de administraciÃ³n.
       - ./observabilidad/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
