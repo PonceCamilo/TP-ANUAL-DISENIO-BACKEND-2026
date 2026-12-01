@@ -134,7 +134,7 @@ groups:
         labels: { severidad: alta }
         annotations:
           resumen: "El proveedor de ruteo no pudo planificar un lote"
-          detalle: "Logística no puede armar rutas. Su readiness (proveedorRuteo) debería estar DOWN y el broker, mandando los envíos al externo."
+          detalle: "Una planificación contra el proveedor de ruteo terminó en error. Esto no baja el readiness: proveedorRuteo solo comprueba que el puerto configurado acepte conexión, y en Docker ese puerto es el de la propia Logística. El broker pasa al proveedor externo cuando el readiness no está UP."
 
       - alert: ProveedorDeRuteoLento
         expr: histogram_quantile(0.95, sum by (le) (rate(logistica_ruteo_duracion_seconds_bucket[10m]))) > 10
