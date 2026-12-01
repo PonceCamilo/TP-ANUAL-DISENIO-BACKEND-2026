@@ -37,6 +37,7 @@ public class MetricasDeSalida implements MeterBinder {
         this.resumen = new LecturaPeriodica<>(PERIODO, () -> mensajes.resumirSinEnviar(EstadoMensaje.ENVIADO));
     }
 
+    @Override
     public void bindTo(MeterRegistry registro) {
         for (String destino : DESTINOS) {
             for (EstadoMensaje estado : List.of(EstadoMensaje.PENDIENTE, EstadoMensaje.FALLIDO)) {

@@ -45,10 +45,12 @@ public class ClaveDeServicioFilter extends OncePerRequestFilter {
         this.clave = clave.getBytes(StandardCharsets.UTF_8);
     }
 
+    @Override
     protected boolean shouldNotFilter(HttpServletRequest pedido) {
         return clave.length == 0 || !pedido.getRequestURI().startsWith(pedido.getContextPath() + RUTA);
     }
 
+    @Override
     protected void doFilterInternal(HttpServletRequest pedido, HttpServletResponse respuesta, FilterChain cadena)
             throws ServletException, IOException {
         String recibida = pedido.getHeader(ENCABEZADO);

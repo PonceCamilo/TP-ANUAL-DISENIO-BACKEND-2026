@@ -32,6 +32,7 @@ public class MetricasDeDonaciones implements MeterBinder {
         this.porEstado = new LecturaPeriodica<>(PERIODO, donaciones::contarPorEstado);
     }
 
+    @Override
     public void bindTo(MeterRegistry registro) {
         for (String estado : ESTADOS) {
             Gauge.builder(NOMBRE, porEstado, lectura -> cantidad(lectura, estado))
