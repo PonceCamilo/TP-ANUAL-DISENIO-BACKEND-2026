@@ -12,9 +12,10 @@ import java.util.function.Supplier;
  * El resultado de una consulta, releído a lo sumo una vez por período y siempre en
  * otro hilo: quien pide el valor recibe el último conocido y nunca espera.
  *
- * Esperar sería grave: con la base caída cada consulta tarda 30 segundos en fallar,
- * Prometheus corta a los 10 y se perderían todas las métricas del servicio justo
- * cuando más hacen falta.
+ * Esperar sería grave: con la base caída cada consulta tarda en fallar lo que se
+ * espera una conexión (5 s, spring.datasource.hikari.connection-timeout); dos
+ * lecturas ya suman los 10 s en que Prometheus corta, y se perderían todas las
+ * métricas del servicio justo cuando más hacen falta.
  *
  * Si la consulta falla, o si el valor tiene más de tres períodos porque la consulta
  * no termina, no hay valor: una métrica sin dato es mejor que una vieja que parece

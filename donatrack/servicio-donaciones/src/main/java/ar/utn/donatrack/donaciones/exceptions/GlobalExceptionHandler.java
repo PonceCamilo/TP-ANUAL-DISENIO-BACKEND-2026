@@ -5,7 +5,9 @@ import ar.utn.donatrack.donaciones.dtos.response.ErrorResponseDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -64,6 +66,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ServicioNoDisponibleException.class)
     public ResponseEntity<ErrorResponseDTO> servicioNoDisponible(ServicioNoDisponibleException ex) {
         return responder(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
+    /**
+     * La base de datos no responde (Entrega 7): no se pudo abrir la transacción u
+     * obtener una conexión. No es un error del pedido sino una falta pasajera del
+     * servicio, como cuando no responde otro servicio: 503, y quien llama puede
+     * reintentar. Antes caía en el manejador general y respondía 500.
+     */
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
+    public ResponseEntity<ErrorResponseDTO> baseNoDisponible(Exception ex) {
+        log.error("[BASE] No se pudo usar la base de datos: {}", ex.getMessage());
+        return responder(HttpStatus.SERVICE_UNAVAILABLE,
+                "El servicio no puede acceder a sus datos en este momento. Probá de nuevo en unos minutos.");
     }
 
     /**
