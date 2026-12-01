@@ -1,12 +1,19 @@
 package ar.utn.donatrack.donaciones.config;
 
 import ar.utn.donatrack.donaciones.dtos.response.ErrorResponseDTO;
+import ar.utn.donatrack.donaciones.limite.LimiteDeSolicitudes;
+import ar.utn.donatrack.donaciones.seguridad.ClaveDeServicioFilter;
 import ar.utn.donatrack.donaciones.seguridad.Roles;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -27,6 +34,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
@@ -47,9 +55,10 @@ import java.util.List;
  * Qué puede hacer cada rol, por ruta (lo que no figura es solo de la administración):
  *
  *   Sin token        health e info de Actuator, Swagger, los datos públicos de la
- *                    landing (GET /publico/**, sin datos personales) y los avisos
- *                    del broker de logística (/logistica/eventos/**): el broker
- *                    todavía no manda token, eso queda para la Entrega 7.
+ *                    landing (GET /publico/**, sin datos personales).
+ *   SERVICIO         los avisos del broker de logística (/logistica/eventos/**), con
+ *                    la clave entre servicios (ClaveDeServicioFilter). Mientras
+ *                    donaciones.seguridad.clave-eventos esté vacía quedan abiertos.
  *   DONANTE          registrar su perfil, verlo y modificarlo; registrar donaciones
  *                    y ver las suyas.
  *   ENTIDAD_BENEF.   registrar su entidad, verla y modificarla, con sus campañas y
@@ -76,7 +85,13 @@ public class SeguridadConfig {
     private static final String ENTIDAD = Roles.ENTIDAD_BENEFICIARIA;
 
     @Bean
-    public SecurityFilterChain cadenaDeSeguridad(HttpSecurity http, ObjectMapper json) throws Exception {
+    public SecurityFilterChain cadenaDeSeguridad(HttpSecurity http, ObjectMapper json, DonacionesProperties propiedades,
+                                                 Environment entorno, ObjectProvider<MeterRegistry> metricas)
+            throws Exception {
+        LimiteDeSolicitudes limite = new LimiteDeSolicitudes(propiedades.limite(), json,
+                metricas.getIfAvailable(SimpleMeterRegistry::new));
+        String claveEventos = propiedades.seguridad().claveEventos();
+        boolean puertoDeGestionAparte = ManagementPortType.get(entorno) == ManagementPortType.DIFFERENT;
         AuthenticationEntryPoint sinToken = (pedido, respuesta, error) -> {
             respuesta.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
             escribir(respuesta, json, HttpStatus.UNAUTHORIZED, SIN_TOKEN);
@@ -88,7 +103,10 @@ public class SeguridadConfig {
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(sesion -> sesion.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(SeguridadConfig::permisosPorRuta)
+                .addFilterBefore(limite.porIp(), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(limite.porCuenta(), BearerTokenAuthenticationFilter.class)
+                .addFilterBefore(new ClaveDeServicioFilter(claveEventos), BearerTokenAuthenticationFilter.class)
+                .authorizeHttpRequests(reglas -> permisosPorRuta(reglas, !claveEventos.isBlank(), puertoDeGestionAparte))
                 .oauth2ResourceServer(recurso -> recurso
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(rolesDelToken()))
                         .authenticationEntryPoint(sinToken)
@@ -144,14 +162,25 @@ public class SeguridadConfig {
      * /donaciones/candidatos va antes que /donaciones/{id}.
      */
     private static void permisosPorRuta(
-            AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry reglas) {
+            AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry reglas,
+            boolean eventosConClave, boolean puertoDeGestionAparte) {
+        if (eventosConClave) {
+            reglas.requestMatchers("/logistica/eventos/**").hasRole(Roles.SERVICIO);
+        } else {
+            reglas.requestMatchers("/logistica/eventos/**").permitAll();
+        }
+        // Prometheus lee las métricas sin token solo si Actuator tiene su propio
+        // puerto, que no se publica fuera de la red de Docker. En el puerto de la
+        // API siguen siendo de la administración.
+        if (puertoDeGestionAparte) {
+            reglas.requestMatchers(HttpMethod.GET, "/actuator/prometheus").permitAll();
+        }
         reglas
                 // ── Sin token ───────────────────────────────────────────────────
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**", "/actuator/info")
                         .permitAll()
                 .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                         .permitAll()
-                .requestMatchers("/logistica/eventos/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/publico/**").permitAll()
                 .requestMatchers("/error").permitAll()
 

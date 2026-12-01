@@ -48,7 +48,7 @@ class EnviadorAutenticacionTest {
         DonacionesProperties base = PropiedadesDePrueba.porDefecto();
         DonacionesProperties propiedades = new DonacionesProperties(base.inactividad(), base.procesos(),
                 base.importacion(), base.notificaciones(), base.matchmaking(), base.salida(), base.seguridad(),
-                new DonacionesProperties.Cuentas(true, "http://localhost:" + servidor.getAddress().getPort(), clave, 50));
+                new DonacionesProperties.Cuentas(true, "http://localhost:" + servidor.getAddress().getPort(), clave, 50), base.limite());
         return new EnviadorAutenticacion(RestClient.builder(), propiedades);
     }
 

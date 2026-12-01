@@ -32,7 +32,18 @@ public record DonacionesProperties(
         @Valid @DefaultValue Matchmaking matchmaking,
         @Valid @DefaultValue Salida salida,
         @Valid @DefaultValue Seguridad seguridad,
-        @Valid @DefaultValue Cuentas cuentas) {
+        @Valid @DefaultValue Cuentas cuentas,
+        @Valid @DefaultValue Limite limite) {
+
+    /** Límite de solicitudes por minuto de cada cliente (Entrega 7, ver LimiteDeSolicitudes). */
+    public record Limite(
+            @DefaultValue("true") boolean habilitado,
+            @DefaultValue("3000") @Positive int ipPorMinuto,
+            @DefaultValue("600") @Positive int publicoPorMinuto,
+            @DefaultValue("300") @Positive int lecturaPorMinuto,
+            @DefaultValue("60") @Positive int escrituraPorMinuto,
+            @DefaultValue("5") @Positive int importacionPorMinuto) {
+    }
 
     /**
      * Aviso a donantes inactivos. El enunciado fija el plazo en 20 días sin
@@ -104,11 +115,15 @@ public record DonacionesProperties(
      * guardan en memoria: Donaciones arranca aunque Autenticación todavía no
      * esté arriba. El emisor y la audiencia son los que ese servicio escribe en
      * cada token (iss y aud); uno de otro emisor o para otra audiencia se rechaza.
+     *
+     * @param claveEventos clave que tiene que traer el broker de logística en
+     *                     X-DonaTrack-Servicio (Entrega 7); vacía, no se pide
      */
     public record Seguridad(
             @DefaultValue("http://localhost:8088/api/autenticacion/claves-publicas") @NotBlank String clavesPublicasUrl,
             @DefaultValue("urn:donatrack:autenticacion") @NotBlank String emisor,
-            @DefaultValue("donatrack-api") @NotBlank String audiencia) {
+            @DefaultValue("donatrack-api") @NotBlank String audiencia,
+            @DefaultValue("") String claveEventos) {
     }
 
     /**
