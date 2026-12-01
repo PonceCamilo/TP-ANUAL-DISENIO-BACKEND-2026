@@ -8,6 +8,7 @@ import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoEnc
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorEntregaExitosa;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorEntregaFallida;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorInicioDeRuta;
+import ar.utn.donatrack.donaciones.services.logistica.ManejadorRegresoADeposito;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -53,6 +54,8 @@ class LogisticaEventosControllerTest {
 
     @MockitoBean
     private ManejadorInicioDeRuta inicioDeRuta;
+    @MockitoBean
+    private ManejadorRegresoADeposito regresoADeposito;
 
     @MockitoBean
     private ManejadorEntregaExitosa entregaExitosa;

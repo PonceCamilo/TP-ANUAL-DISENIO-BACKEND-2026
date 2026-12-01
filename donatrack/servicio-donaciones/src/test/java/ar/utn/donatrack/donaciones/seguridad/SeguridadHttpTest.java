@@ -29,6 +29,7 @@ import ar.utn.donatrack.donaciones.services.SegmentadorDonacionesService;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorEntregaExitosa;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorEntregaFallida;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorInicioDeRuta;
+import ar.utn.donatrack.donaciones.services.logistica.ManejadorRegresoADeposito;
 import ar.utn.donatrack.donaciones.util.FiltroDonaciones;
 import ar.utn.donatrack.donaciones.util.Pagina;
 import ar.utn.donatrack.donaciones.util.SolicitudPagina;
@@ -95,6 +96,7 @@ class SeguridadHttpTest {
     @MockitoBean private CsvImportService importacion;
     @MockitoBean private EntidadesBeneficiariasService entidades;
     @MockitoBean private ManejadorInicioDeRuta inicioDeRuta;
+    @MockitoBean private ManejadorRegresoADeposito regresoADeposito;
     @MockitoBean private ManejadorEntregaExitosa entregaExitosa;
     @MockitoBean private ManejadorEntregaFallida entregaFallida;
     @MockitoBean private ConsultasPublicasService publico;
