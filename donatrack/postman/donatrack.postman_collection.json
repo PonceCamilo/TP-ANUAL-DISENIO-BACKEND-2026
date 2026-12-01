@@ -94,6 +94,19 @@
           },
           "event": [
             {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Sin credenciales de una entidad no hay nada que probar: se saltea en lugar de fallar.",
+                  "if (!pm.collectionVariables.get('entidadEmail') || !pm.collectionVariables.get('entidadPassword')) {",
+                  "  console.log('Sin entidadEmail o entidadPassword: se saltea el ingreso como entidad.');",
+                  "  pm.execution.skipRequest();",
+                  "}"
+                ]
+              }
+            },
+            {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
@@ -511,7 +524,11 @@
                       "    pm.expect(json).to.have.property('totalElementos');",
                       "  });",
                       "  const lista = json.contenido || [];",
-                      "  if (lista.length > 0 && lista[0].id) pm.collectionVariables.set('donanteId', lista[0].id);",
+                      "  // No se pisa el id del alta de esta corrida: antes se tomaba el primero de la lista,",
+                      "  // y la limpieza del final podía borrar un registro que no era de la prueba.",
+                      "  pm.test('Trae resultados', function () {",
+                      "    pm.expect(json.contenido).to.be.an('array').that.is.not.empty;",
+                      "  });",
                       "}"
                     ]
                   }
@@ -644,7 +661,7 @@
               ]
             },
             {
-              "name": "Cambiar estado del donante",
+              "name": "Cambiar estado del donante (a INACTIVO)",
               "request": {
                 "method": "PATCH",
                 "header": [
@@ -667,7 +684,53 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"estado\": \"ACTIVO\",\n  \"justificacion\": \"Demo Postman\"\n}",
+                  "raw": "{\n  \"estado\": \"INACTIVO\",\n  \"justificacion\": \"Demo Postman: no quiere recibir avisos por un tiempo\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Reactivar donante (a ACTIVO)",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donantes/{{donanteId}}/estado",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donantes",
+                    "{{donanteId}}",
+                    "estado"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"estado\": \"ACTIVO\",\n  \"justificacion\": \"Demo Postman: vuelve a estar activo\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -736,6 +799,62 @@
               ]
             },
             {
+              "name": "Crear donante jurídica (para sus representantes)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donantes",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donantes"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"tipo\": \"JURIDICA\",\n  \"tipoDocumento\": \"CUIT\",\n  \"numeroDocumento\": \"{{cuitDemo}}\",\n  \"email\": \"fundacion{{$timestamp}}@donatrack.com\",\n  \"razonSocial\": \"Fundación Demo\",\n  \"rubro\": \"Alimentos\",\n  \"tipoOrganizacion\": \"ONG\",\n  \"representantes\": [\n    {\n      \"nombre\": \"Luis\",\n      \"apellido\": \"Gómez\",\n      \"email\": \"luis{{$timestamp}}@donatrack.com\"\n    }\n  ],\n  \"direccion\": {\n    \"calle\": \"Medrano\",\n    \"numero\": 951,\n    \"codigoPostal\": \"1179\",\n    \"localidad\": {\n      \"nombre\": \"CABA\",\n      \"provincia\": {\n        \"nombre\": \"Buenos Aires\"\n      }\n    }\n  },\n  \"medioContactoPredeterminado\": {\n    \"tipo\": \"EMAIL\",\n    \"valor\": \"fundacion{{$timestamp}}@donatrack.com\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Un CUIT de 11 dígitos distinto en cada corrida (el documento no se puede repetir).",
+                      "pm.collectionVariables.set('cuitDemo', '30' + String(Date.now()).slice(-8) + '9');"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});",
+                      "const location = pm.response.headers.get('Location');",
+                      "if (location) { pm.collectionVariables.set('donanteJuridicoId', location.split('/').filter(Boolean).pop()); }"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "name": "Modificar representante del donante",
               "request": {
                 "method": "PATCH",
@@ -746,13 +865,13 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{baseUrlDonaciones}}/donantes/{{donanteId}}/representantes",
+                  "raw": "{{baseUrlDonaciones}}/donantes/{{donanteJuridicoId}}/representantes",
                   "host": [
                     "{{baseUrlDonaciones}}"
                   ],
                   "path": [
                     "donantes",
-                    "{{donanteId}}",
+                    "{{donanteJuridicoId}}",
                     "representantes"
                   ]
                 },
@@ -808,37 +927,6 @@
                     }
                   ]
                 }
-              },
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('Status correcto', function () {",
-                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
-                      "});"
-                    ]
-                  }
-                }
-              ]
-            },
-            {
-              "name": "Eliminar donante",
-              "request": {
-                "method": "DELETE",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrlDonaciones}}/donantes/{{donanteId}}",
-                  "host": [
-                    "{{baseUrlDonaciones}}"
-                  ],
-                  "path": [
-                    "donantes",
-                    "{{donanteId}}"
-                  ]
-                },
-                "description": ""
               },
               "event": [
                 {
@@ -1346,37 +1434,6 @@
                   }
                 }
               ]
-            },
-            {
-              "name": "Eliminar entidad beneficiaria",
-              "request": {
-                "method": "DELETE",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrlDonaciones}}/entidades/{{entidadId}}",
-                  "host": [
-                    "{{baseUrlDonaciones}}"
-                  ],
-                  "path": [
-                    "entidades",
-                    "{{entidadId}}"
-                  ]
-                },
-                "description": ""
-              },
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('Status correcto', function () {",
-                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
-                      "});"
-                    ]
-                  }
-                }
-              ]
             }
           ]
         },
@@ -1465,7 +1522,11 @@
                       "    pm.expect(json).to.have.property('totalElementos');",
                       "  });",
                       "  const lista = json.contenido || [];",
-                      "  if (lista.length > 0 && lista[0].id) pm.collectionVariables.set('donacionId', lista[0].id);",
+                      "  // No se pisa el id del alta de esta corrida: antes se tomaba el primero de la lista,",
+                      "  // y la limpieza del final podía borrar un registro que no era de la prueba.",
+                      "  pm.test('Trae resultados', function () {",
+                      "    pm.expect(json.contenido).to.be.an('array').that.is.not.empty;",
+                      "  });",
                       "}"
                     ]
                   }
@@ -1898,37 +1959,6 @@
               ]
             },
             {
-              "name": "Eliminar donacion",
-              "request": {
-                "method": "DELETE",
-                "header": [],
-                "url": {
-                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionId}}",
-                  "host": [
-                    "{{baseUrlDonaciones}}"
-                  ],
-                  "path": [
-                    "donaciones",
-                    "{{donacionId}}"
-                  ]
-                },
-                "description": ""
-              },
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('Status correcto', function () {",
-                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
-                      "});"
-                    ]
-                  }
-                }
-              ]
-            },
-            {
               "name": "Listar donaciones de varias subcategorías",
               "request": {
                 "method": "GET",
@@ -1969,6 +1999,144 @@
           "name": "Eventos Logistica",
           "item": [
             {
+              "name": "Preparar: registrar una donación para los avisos",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"Donación para probar los avisos de logística\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Arroz\",\n      \"cantidad\": 3,\n      \"unidad\": \"kg\",\n      \"esNuevo\": true\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});",
+                      "const item = pm.response.json()[0];",
+                      "pm.collectionVariables.set('donacionEventosId', item.id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Preparar: asignarla a la entidad",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}/asignar",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionEventosId}}",
+                    "asignar"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idEntidadBeneficiaria\": \"{{entidadId}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Preparar: dejarla lista para entregar",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}/estado",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionEventosId}}",
+                    "estado"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"estado\": \"LISTA_PARA_ENTREGAR\",\n  \"justificacion\": \"Demo Postman: la toma logística\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
               "name": "Recibir inicio de ruta",
               "request": {
                 "method": "POST",
@@ -1997,61 +2165,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"idRuta\": \"{{rutaId}}\",\n  \"idsDonaciones\": [\n    \"{{donacionId}}\"\n  ],\n  \"urlMapaInteractivo\": \"https://maps.example.com/ruta-demo\"\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                },
-                "auth": {
-                  "type": "noauth"
-                }
-              },
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('Status correcto', function () {",
-                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
-                      "});"
-                    ]
-                  }
-                }
-              ]
-            },
-            {
-              "name": "Recibir entrega exitosa",
-              "request": {
-                "method": "POST",
-                "header": [
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "X-DonaTrack-Servicio",
-                    "value": "{{claveEventos}}",
-                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
-                  }
-                ],
-                "url": {
-                  "raw": "{{baseUrlDonaciones}}/logistica/eventos/entrega-exitosa",
-                  "host": [
-                    "{{baseUrlDonaciones}}"
-                  ],
-                  "path": [
-                    "logistica",
-                    "eventos",
-                    "entrega-exitosa"
-                  ]
-                },
-                "description": "",
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"idDonacion\": \"{{donacionId}}\",\n  \"idCamion\": \"{{camionId}}\",\n  \"patenteCamion\": \"AB123CD\",\n  \"fechaHoraEntrega\": \"2026-08-27T12:00:00\"\n}",
+                  "raw": "{\n  \"idRuta\": \"{{rutaId}}\",\n  \"idsDonaciones\": [\n    \"{{donacionEventosId}}\"\n  ],\n  \"urlMapaInteractivo\": \"https://maps.example.com/ruta-demo\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -2105,7 +2219,397 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"idDonacion\": \"{{donacionId}}\",\n  \"motivoFallo\": \"Entidad ausente\",\n  \"replanificable\": true\n}",
+                  "raw": "{\n  \"idDonacion\": \"{{donacionEventosId}}\",\n  \"motivoFallo\": \"Entidad ausente\",\n  \"replanificable\": true\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Recibir regreso al depósito",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/logistica/eventos/regreso-deposito",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "logistica",
+                    "eventos",
+                    "regreso-deposito"
+                  ]
+                },
+                "description": "Entrega 6: la administración devolvió la entrega fallida al depósito. La donación vuelve a EN_DEPOSITO sin entidad ni ruta.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idDonacion\": \"{{donacionEventosId}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Ver la donación devuelta: sin entidad ni ruta",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionEventosId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', () => pm.response.to.have.status(200));",
+                      "const d = pm.response.json();",
+                      "pm.test('Está en depósito y olvidó la entidad, la ruta y el envío', function () {",
+                      "  pm.expect(d.estado).to.eql('EN_DEPOSITO');",
+                      "  pm.expect(d.idEntidadBeneficiaria).to.be.oneOf([null, undefined]);",
+                      "  pm.expect(d.idRutaLogistica).to.be.oneOf([null, undefined]);",
+                      "  pm.expect(d.idSeguimientoLogistica).to.be.oneOf([null, undefined]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Regreso repetido: no cambia nada",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/logistica/eventos/regreso-deposito",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "logistica",
+                    "eventos",
+                    "regreso-deposito"
+                  ]
+                },
+                "description": "Entrega 6: la administración devolvió la entrega fallida al depósito. La donación vuelve a EN_DEPOSITO sin entidad ni ruta.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idDonacion\": \"{{donacionEventosId}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cambio manual a EN_DEPOSITO cuando ya está: no falla",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}/estado",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionEventosId}}",
+                    "estado"
+                  ]
+                },
+                "description": "Al devolver una entrega, el front también pide EN_DEPOSITO: si el aviso de logística llegó antes, responde 204 sin cambiar nada.",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"estado\": \"EN_DEPOSITO\",\n  \"justificacion\": \"La devolvió la administración\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Preparar: asignarla de nuevo",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}/asignar",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionEventosId}}",
+                    "asignar"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idEntidadBeneficiaria\": \"{{entidadId}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Preparar: dejarla lista para entregar de nuevo",
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}/estado",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionEventosId}}",
+                    "estado"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"estado\": \"LISTA_PARA_ENTREGAR\",\n  \"justificacion\": \"Demo Postman: la toma logística\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Recibir inicio de ruta (segundo intento)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/logistica/eventos/inicio-ruta",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "logistica",
+                    "eventos",
+                    "inicio-ruta"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idRuta\": \"{{rutaId}}\",\n  \"idsDonaciones\": [\n    \"{{donacionEventosId}}\"\n  ],\n  \"urlMapaInteractivo\": \"https://maps.example.com/ruta-demo\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Recibir entrega exitosa",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-DonaTrack-Servicio",
+                    "value": "{{claveEventos}}",
+                    "description": "Entrega 7: solo hace falta si Donaciones corre con DONACIONES_CLAVE_EVENTOS."
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/logistica/eventos/entrega-exitosa",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "logistica",
+                    "eventos",
+                    "entrega-exitosa"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"idDonacion\": \"{{donacionEventosId}}\",\n  \"idCamion\": \"{{camionId}}\",\n  \"patenteCamion\": \"AB123CD\",\n  \"fechaHoraEntrega\": \"2026-08-27T12:00:00\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -2236,6 +2740,167 @@
                   "type": "noauth"
                 }
               }
+            }
+          ]
+        },
+        {
+          "name": "Limpieza (al final: borra lo que creó la corrida)",
+          "description": "Las bajas van al final para que las carpetas anteriores usen lo que crearon. Antes el donante y la entidad se borraban en sus carpetas y las donaciones fallaban. Va antes de la carpeta de la Entrega 7, que agota el cupo de escrituras.",
+          "item": [
+            {
+              "name": "Eliminar donacion",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionId}}",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Eliminar la donación de los avisos",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donaciones",
+                    "{{donacionEventosId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Eliminar donante",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donantes/{{donanteId}}",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donantes",
+                    "{{donanteId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Eliminar donante jurídica",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/donantes/{{donanteJuridicoId}}",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "donantes",
+                    "{{donanteJuridicoId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Eliminar entidad beneficiaria",
+              "request": {
+                "method": "DELETE",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/entidades/{{entidadId}}",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "entidades",
+                    "{{entidadId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('Status correcto', function () {",
+                      "  pm.expect(pm.response.code).to.be.oneOf([200, 201, 204]);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         },
@@ -4344,6 +5009,18 @@
     },
     {
       "key": "claveEventos",
+      "value": ""
+    },
+    {
+      "key": "cuitDemo",
+      "value": ""
+    },
+    {
+      "key": "donanteJuridicoId",
+      "value": ""
+    },
+    {
+      "key": "donacionEventosId",
       "value": ""
     }
   ],
