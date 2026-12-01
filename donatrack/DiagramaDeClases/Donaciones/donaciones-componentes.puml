@@ -26,12 +26,14 @@ skinparam queue {
     BorderColor #8B7355
 }
 
-' Diagrama de componentes de servicio-donaciones (Entregas 5 y 6).
+' Diagrama de componentes de servicio-donaciones (Entregas 5, 6 y 7).
 ' Muestra las capas internas del servicio, el ORM y la base relacional que
 ' persiste el dominio, y las integraciones con el resto de DonaTrack.
 ' Entrega 6: el front (cliente liviano) manda el JWT de Autenticación; la
 ' seguridad lo valida con las claves públicas de ese servicio y decide por rol,
 ' y ControlDeAcceso que cada persona opere solo sobre lo suyo (perfilId).
+' Entrega 7: límite de solicitudes, clave del broker, métricas, trazas y salud.
+' El despliegue está en donaciones-despliegue.puml.
 ' Puertos y URLs: docker-compose.yml y application.properties.
 
 actor "Cliente HTTP\n(Postman)" as cliente
@@ -41,15 +43,19 @@ component "donatrack-frontend :8080\n(Thymeleaf, guarda el JWT\nen la sesión de
 interface "REST\n/donantes\n/donaciones\n/entidades\n(Authorization: Bearer JWT)" as apiDominio
 interface "REST\n/publico/**\n(sin login, sin datos\npersonales)" as apiPublica
 interface "REST\n/logistica/eventos" as apiEventos
-interface "Actuator\n/actuator/health\n/info · /metrics" as apiActuator
+interface "Salud\n/actuator/health\n/liveness · /readiness" as apiActuator
+interface "Métricas\n/actuator/prometheus\n(puerto interno 8089)" as apiMetricas
 
 component "servicio-donaciones :8081" as donaciones {
 
+    component "Límite de solicitudes (Entrega 7)\npor IP, antes de validar el token;\npor cuenta, después (leer, escribir,\nimportar) · 429 + Retry-After" as limite
+    component "ClaveDeServicioFilter\n(X-DonaTrack-Servicio,\nsolo /logistica/eventos)" as clave
+    component "Observabilidad (Entrega 7)\nMicrometer: métricas HTTP, de donaciones\ny de la bandeja de salida; tareas programadas\nBrave: trazas · logs JSON con traceId" as observabilidad
     component "Seguridad (Entrega 6)\nSpring Security, resource server\nRS256 · emisor · audiencia · vigencia\npermisos por rol (claim rol)" as seguridad
     component "ControlDeAcceso\n(cada persona, lo suyo:\nclaim perfilId)" as acceso
 
     component "Controllers REST\n(id de correlación\nX-Correlation-Id)" as controllers
-    component "GlobalExceptionHandler\n400 · 404 · 405 · 409\n413 · 415 · 422 · 503" as errores
+    component "GlobalExceptionHandler\n400 · 403 · 404 · 405 · 409\n413 · 415 · 422 · 503" as errores
 
     component "Services\ncomandos y consultas,\nmanejadores de logística" as services
     component "Procesos programados\n«@Scheduled», zona Argentina\n00:00 inactividad · 03:00 reconciliación\n03:30 matchmaking · 04:00 despacho\n(de a lotes de 100)" as crons
@@ -62,7 +68,7 @@ component "servicio-donaciones :8081" as donaciones {
 
     component "Puertos de repositorio\n(interfaces.repositories)\n+ adaptadores" as repos
     component "ORM\nSpring Data JPA + Hibernate 6\n(ddl-auto=validate, carga diferida,\nlectura por lotes de 100,\nescritura por lotes de 50)" as orm
-    component "Migraciones\n(Flyway V1–V5)" as flyway
+    component "Migraciones\n(Flyway V1–V6)" as flyway
 
     component "Clientes HTTP\n(@HttpExchange + RestClient,\ntimeouts 2 s / 5 s)" as clientes
     component "NotificacionTransport\n(REST | AMQP con confirmación)" as transporte
@@ -79,6 +85,9 @@ queue "RabbitMQ\nexchange donatrack.notificaciones\ncola notificaciones.queue" a
 component "servicio-notificaciones :8084" as notificaciones <<externo>>
 component "servicio-incentivos :8083" as incentivos <<externo>>
 component "servicio-broker-logistica :8087" as broker <<externo>>
+component "Prometheus\n+ alertas" as prometheus <<externo>>
+component "Zipkin" as zipkin <<externo>>
+component "Loki (vía Promtail)" as loki <<externo>>
 component "servicio-autenticacion :8088\n(emite el JWT, publica\nlas claves públicas)" as autenticacion <<externo>>
 
 ' ─────────────── ENTRADAS ───────────────
@@ -86,15 +95,25 @@ component "servicio-autenticacion :8088\n(emite el JWT, publica\nlas claves púb
 cliente --> apiDominio
 front --> apiDominio : con el JWT de la persona
 front --> apiPublica : landing, mapa, entidades
-apiDominio -- seguridad
+apiDominio -- limite
+limite --> seguridad : dentro del cupo
 seguridad --> controllers : rol permitido
 seguridad ..> autenticacion : GET /claves-publicas\n(con el primer token)
 controllers --> acceso : ¿es suyo?
-apiPublica -- controllers
-broker --> apiEventos : callbacks de entrega\n(inicio-ruta, entrega-exitosa,\nentrega-fallida; idempotentes)
-apiEventos -- controllers
+apiPublica -- limite
+broker --> apiEventos : callbacks de entrega\n(inicio-ruta, entrega-exitosa,\nentrega-fallida, regreso-deposito;\nidempotentes)
+apiEventos -- limite
+limite --> clave : avisos del broker
+clave --> seguridad : rol SERVICIO
 operacion --> apiActuator
-apiActuator -- donaciones
+broker ..> apiActuator : ¿está viva?
+apiActuator -- observabilidad
+prometheus --> apiMetricas
+apiMetricas -- observabilidad
+observabilidad ..> repos : donaciones por estado\n(en otro hilo, cada 30 s)
+observabilidad ..> outbox : avisos sin enviar\n(en otro hilo, cada 15 s)
+observabilidad ..> zipkin : trazas
+observabilidad ..> loki : logs por la salida estándar
 
 ' ─────────────── CAPAS INTERNAS ───────────────
 
@@ -139,12 +158,21 @@ note bottom of db
 end note
 
 note bottom of seguridad
-    Sin token: health e info, Swagger, /publico/**
-    y los avisos del broker (/logistica/eventos/**).
+    Sin token: health e info, Swagger y /publico/**.
+    Los avisos del broker (/logistica/eventos/**) van con
+    la clave entre servicios; mientras no se configure
+    (DONACIONES_CLAVE_EVENTOS) siguen abiertos.
     Donante: su perfil y sus donaciones. Entidad: su
     entidad, campañas y donaciones asignadas.
     Administración: todo lo demás. 401 y 403 con
     el mismo formato de error que el resto.
+end note
+
+note bottom of limite
+    Por IP es holgado porque todas las personas que usan
+    el front llegan con la misma IP. La cuenta sale del
+    token ya validado. Los avisos del broker y la salud
+    solo tienen el límite por IP.
 end note
 
 note bottom of outbox
