@@ -1,0 +1,81 @@
+# Se ven en http://localhost:9090/alerts y en el panel de Grafana.
+groups:
+  - name: servicio-notificaciones
+    rules:
+      - alert: NotificacionesCaido
+        expr: up{job="servicio-notificaciones"} == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "El servicio de notificaciones no responde"
+          detalle: "Prometheus no puede leer las métricas hace más de 1 minuto. El autoheal debería reiniciarlo si el healthcheck del contenedor también falla."
+
+      - alert: NotificacionesReiniciado
+        expr: changes(process_start_time_seconds{job="servicio-notificaciones"}[15m]) > 0
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El servicio de notificaciones se reinició"
+          detalle: "Cambió la hora de inicio del proceso en los últimos 15 minutos (autorestart o despliegue)."
+
+      - alert: FallasDeEnvioAltas
+        expr: |
+          (sum(rate(notificaciones_enviadas_total{resultado="fallida"}[5m]))
+            / sum(rate(notificaciones_enviadas_total[5m]))) > 0.3
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Más del 30% de los envíos fallan"
+          detalle: "Revisar credenciales de Gmail, Twilio o Discord. En /actuator/health, saludDeEnvios debería estar en DEGRADED."
+
+      - alert: CanalSinEnviosExitosos
+        expr: |
+          sum by (medio) (rate(notificaciones_enviadas_total{resultado="fallida"}[10m])) > 0
+          and on (medio)
+          sum by (medio) (rate(notificaciones_enviadas_total{resultado="enviada"}[10m])) == 0
+        for: 10m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "El canal {{ $labels.medio }} solo registra fallas"
+          detalle: "Hubo intentos y ninguno se pudo enviar por ese medio en 10 minutos."
+
+      - alert: LatenciaDeEnvioAlta
+        expr: histogram_quantile(0.95, sum by (le, medio) (rate(notificaciones_envio_duracion_seconds_bucket[5m]))) > 5
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El canal {{ $labels.medio }} tarda más de 5 s (p95)"
+          detalle: "Un proveedor externo está lento. Si sigue, la cola de RabbitMQ empezará a acumular mensajes."
+
+      - alert: ColaDeNotificacionesAcumulada
+        expr: rabbitmq_detailed_queue_messages_ready{queue="notificaciones.queue"} > 100
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Hay más de 100 notificaciones esperando en la cola"
+          detalle: "El consumidor está caído o no da abasto: los envíos se están demorando."
+
+      - alert: ErroresDelServidor
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="servicio-notificaciones", status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="servicio-notificaciones"}[5m])) > 0.05
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Más del 5% de las respuestas HTTP son errores 5xx"
+
+      - alert: LimiteDeTraficoRechazando
+        expr: sum(rate(notificaciones_limite_rechazadas_total[5m])) > 1
+        for: 2m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El límite de solicitudes está rechazando más de 1 pedido por segundo"
+          detalle: "Puede ser un abuso, o un cliente legítimo (otro servicio) que necesita un límite mayor."
+
+      - alert: MemoriaHeapAlta
+        expr: |
+          sum(jvm_memory_used_bytes{job="servicio-notificaciones", area="heap"})
+            / sum(jvm_memory_max_bytes{job="servicio-notificaciones", area="heap"}) > 0.9
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "La memoria heap supera el 90%"
