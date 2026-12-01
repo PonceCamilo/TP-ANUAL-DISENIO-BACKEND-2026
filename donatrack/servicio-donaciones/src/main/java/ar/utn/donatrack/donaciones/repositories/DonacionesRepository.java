@@ -27,8 +27,10 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Persistencia de donaciones en base relacional (Entrega 4).
@@ -83,6 +85,11 @@ public class DonacionesRepository implements RepositorioDonaciones {
                 especificacion(filtro),
                 PageRequest.of(pagina.numero(), pagina.tamanio(), ORDEN_LISTADO));
         return new Pagina<>(resultado.getContent(), pagina.numero(), pagina.tamanio(), resultado.getTotalElements());
+    }
+
+    public Map<String, Long> contarPorEstado() {
+        return jpa.contarPorEstado().stream().collect(Collectors.toMap(
+                DonacionJpaRepository.TotalPorEstado::getEstado, DonacionJpaRepository.TotalPorEstado::getTotal));
     }
 
     public Optional<Donacion> buscarPorId(UUID id) {
