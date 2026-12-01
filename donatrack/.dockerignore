@@ -25,3 +25,4 @@ docker-compose*.yml
 
 # Configuración local con claves: no entra al build
 .env
+**/.env

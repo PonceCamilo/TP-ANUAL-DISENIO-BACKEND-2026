@@ -1,6 +1,9 @@
 package ar.utn.donatrack.incentivos.services;
 
 import ar.utn.donatrack.incentivos.client.N8nWebhookClient;
+import ar.utn.donatrack.incentivos.observabilidad.EventoIncentivo;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import ar.utn.donatrack.incentivos.client.NotificacionClient;
 import ar.utn.donatrack.incentivos.models.DonacionRegistrada;
 import ar.utn.donatrack.incentivos.models.Donante;
@@ -27,6 +30,17 @@ import java.util.UUID;
 
 @Service
 public class IncentivosService implements IncentivosServiceInterface {
+    private ApplicationEventPublisher eventos = evento -> {};
+
+    @Autowired
+    public void configurarEventos(ApplicationEventPublisher eventos) {
+        this.eventos = eventos;
+    }
+
+    private void registrarLogro(EventoIncentivo.Tipo tipo) {
+        eventos.publishEvent(new EventoIncentivo(tipo));
+    }
+
 
     private final IncentivosRepository repositorio;
     private final NotificacionClient notificacionClient;
@@ -137,9 +151,11 @@ public class IncentivosService implements IncentivosServiceInterface {
             return;
         }
 
+        registrarLogro(EventoIncentivo.Tipo.MISION_COMPLETADA);
         if (!perfil.tieneInsignia(activa.getInsignia())) {
             InsigniaObtenida nueva = activa.otorgarInsignia();
             perfil.agregarInsignia(nueva);
+            registrarLogro(EventoIncentivo.Tipo.INSIGNIA_OTORGADA);
             if (destinatario != null && medio != null) {
                 notificacionClient.enviarNotificacion(destinatario, "Mision cumplida: " + activa.getNombre(), medio, "MISION_CUMPLIDA");
                 n8nWebhookClient.notificarInsigniaObtenida(perfil.getId(), nueva, destinatario);
@@ -158,6 +174,7 @@ public class IncentivosService implements IncentivosServiceInterface {
         }
 
         if (perfil.subirCategoria()) {
+            registrarLogro(EventoIncentivo.Tipo.CATEGORIA_CAMBIADA);
             sincronizarMisionesDeCategoria(perfil.getCategoria());
             asignarPrimeraMisionDeCategoria(perfil);
             if (destinatario != null && medio != null) {
