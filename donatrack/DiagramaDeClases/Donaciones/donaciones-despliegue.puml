@@ -33,6 +33,7 @@ title DonaTrack · Diagrama de despliegue · Entrega 7 (detalle del Servicio de 
 
 node "Equipo de la persona\n(navegador)" as navegador
 node "Equipo de operación\n(navegador)" as consola
+node "Servidor de correo\n(SMTP del .env: MAIL_*)" as smtp
 
 node "Servidor (Docker Engine)" as servidor {
 
@@ -40,7 +41,7 @@ node "Servidor (Docker Engine)" as servidor {
 
     node "red donatrack-net" as red {
 
-        node "**donatrack-donaciones**\nJRE 21 · servicio-donaciones.jar\n8081 API y salud (publicado)\n8089 Actuator y métricas (interno)\nrestart: unless-stopped + autoheal\nhealthcheck: liveness en 8081" as donaciones <<foco>>
+        node "**donatrack-donaciones**\nJRE 21 · servicio-donaciones.jar\n8081 API y salud (publicado)\n8089 Actuator y métricas (interno)\nrestart: unless-stopped + autoheal\nhealthcheck: liveness en 8081\nusuario sin privilegios (no root)" as donaciones <<foco>>
 
         node "servicio-autenticacion :8088\nJRE 21 · volumen claves-autenticacion" as autenticacion
         node "donatrack-servicio-incentivos :8083\nJRE 21" as incentivos
@@ -49,13 +50,14 @@ node "Servidor (Docker Engine)" as servidor {
         node "donatrack-servicio-logistica :8085\nJRE 21" as logistica
         node "donatrack-servicio-logistica-externa :8086\nJRE 21" as externa
 
-        database "donatrack-postgres\nPostgreSQL 16 :5432\n(5433 en el host)\ndonaciones_db · incentivos_db\nnotificaciones_db" as postgres
+        database "donatrack-postgres\nPostgreSQL 16 :5432\n(5433 en el host)\ndonaciones_db · incentivos_db\nnotificaciones_db\nrestart + autoheal" as postgres
         database "postgres-autenticacion\nPostgreSQL 16 :5432 (interno)\nautenticacion_db" as pgauth
         database "donatrack-mongo\nMongoDB 7 :27017\nlogistica" as mongo
-        queue "donatrack-rabbitmq\nRabbitMQ 3 :5672\nnotificaciones.queue" as rabbit
+        queue "donatrack-rabbitmq\nRabbitMQ 3 :5672\nnotificaciones.queue\nrestart + autoheal" as rabbit
 
         node "donatrack-grafana :3000" as grafana <<observabilidad>>
-        node "donatrack-prometheus :9090\n20 alertas (11 de Donaciones)" as prometheus <<observabilidad>>
+        node "donatrack-prometheus :9090\nreglas de alerta de cada servicio\n(11 de Donaciones)" as prometheus <<observabilidad>>
+        node "donatrack-alertmanager :9093\nmail a la administración\n(alertas críticas y altas)" as alertmanager <<observabilidad>>
         node "donatrack-zipkin :9411" as zipkin <<observabilidad>>
         node "donatrack-loki :3100 (interno)" as loki <<observabilidad>>
         node "donatrack-promtail" as promtail <<observabilidad>>
@@ -92,6 +94,9 @@ logistica --> mongo
 consola --> grafana : 3000
 consola --> prometheus : 9090
 consola --> zipkin : 9411
+consola --> alertmanager : 9093
+prometheus --> alertmanager : alertas activas
+alertmanager ..> smtp : SMTP
 grafana --> prometheus
 grafana --> zipkin
 grafana --> loki
@@ -105,11 +110,15 @@ promtail ..> donaciones : lee la salida estándar\n(socket de Docker)
 promtail ..> notificaciones
 autoheal ..> donaciones : reinicia si está unhealthy
 autoheal ..> notificaciones
+autoheal ..> postgres
+autoheal ..> rabbit
 
 legend bottom left
   **Reinicio de Donaciones.** Si el proceso muere, lo levanta Docker (restart). Si sigue vivo pero no responde,
   el healthcheck lo marca unhealthy y lo reinicia autoheal. Liveness no mira la base, porque reiniciar Donaciones
   no levantaría PostgreSQL; readiness sí la mira.
+  PostgreSQL y RabbitMQ también se reinician (restart + autoheal): si se cae la base, Donaciones no se reinicia,
+  avisa que no puede atender (readiness y pedidos con 503) y vuelve solo cuando la base vuelve.
   **Violeta**, puerto 8089 y políticas de reinicio: solo al sumar docker-compose.observabilidad.yml.
   **Línea punteada** del front: el servicio se consulta, pero sin detalle en este diagrama.
 end legend

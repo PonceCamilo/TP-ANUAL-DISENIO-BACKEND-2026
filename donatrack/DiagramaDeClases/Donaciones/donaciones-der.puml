@@ -11,11 +11,12 @@ skinparam class {
   BorderColor<<infraestructura>> #5B7BA6
 }
 
-' DER físico de la base donaciones_db (PostgreSQL 16), Entregas 5 y 6.
+' DER físico de la base donaciones_db (PostgreSQL 16), Entregas 5, 6 y 7.
 ' El esquema lo crean las migraciones de Flyway de servicio-donaciones
 ' (db/migration: V1 esquema de la Entrega 5, V2 cambios de la revisión, V3
 ' normalización de datos, V4 bloqueo de tareas, V5 datos para la interfaz de
-' la Entrega 6: coordenadas, fecha y fotos de entrega) y Hibernate lo valida al
+' la Entrega 6: coordenadas, fecha y fotos de entrega, V6 unidad de la necesidad y
+' ruta de la donación, V7 traza de los avisos de la Entrega 7) y Hibernate lo valida al
 ' arrancar (ddl-auto=validate): mismos nombres de tabla y columna, mismos
 ' tipos, PK, FK, restricciones e índices que las entidades JPA.
 
@@ -115,6 +116,7 @@ entity necesidad {
   fecha_registro : date
   cantidad_objetivo : integer
   cantidad_recibida : integer
+  unidad : varchar(30)
   campania_id : uuid <<FK, IX>>
 }
 
@@ -147,6 +149,7 @@ entity donacion {
   id_entidad_beneficiaria : uuid <<IX>>
   proveedor_logistica : varchar(255) <<CK>>
   id_seguimiento_logistica : varchar(255)
+  id_ruta_logistica : uuid
 }
 
 entity bien {
@@ -219,6 +222,7 @@ entity mensaje_saliente <<infraestructura>> {
   proximo_intento : timestamp(6) <<NN, IX>>
   enviado : timestamp(6)
   ultimo_error : varchar(1000)
+  traceparent : varchar(55)
 }
 
 entity shedlock <<infraestructura>> {
@@ -312,7 +316,8 @@ legend right
              medio_de_contacto.tipo_medio ∈ {EMAIL, TELEFONO, WHATSAPP}
   ----
   <b>Infraestructura</b>
-  mensaje_saliente: bandeja de salida (outbox) de los avisos a notificaciones e incentivos;
+  mensaje_saliente: bandeja de salida (outbox) de los avisos a notificaciones e incentivos
+             (traceparent, Entrega 7: la traza del pedido que lo originó, para que el envío la siga);
              se escribe en la transacción del cambio y la envía y reintenta un relay
   shedlock: una fila por tarea programada; con varias instancias, la corre una sola
   flyway_schema_history (no dibujada): las migraciones aplicadas

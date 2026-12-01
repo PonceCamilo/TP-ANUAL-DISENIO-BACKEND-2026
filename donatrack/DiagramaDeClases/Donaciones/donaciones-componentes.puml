@@ -32,7 +32,8 @@ skinparam queue {
 ' Entrega 6: el front (cliente liviano) manda el JWT de Autenticación; la
 ' seguridad lo valida con las claves públicas de ese servicio y decide por rol,
 ' y ControlDeAcceso que cada persona opere solo sobre lo suyo (perfilId).
-' Entrega 7: límite de solicitudes, clave del broker, métricas, trazas y salud.
+' Entrega 7: límite de solicitudes, clave del broker, métricas, trazas (también a
+' través de la bandeja de salida), salud, alertas y 503 con la base caída.
 ' El despliegue está en donaciones-despliegue.puml.
 ' Puertos y URLs: docker-compose.yml y application.properties.
 
@@ -50,12 +51,12 @@ component "servicio-donaciones :8081" as donaciones {
 
     component "Límite de solicitudes (Entrega 7)\npor IP, antes de validar el token;\npor cuenta, después (leer, escribir,\nimportar) · 429 + Retry-After" as limite
     component "ClaveDeServicioFilter\n(X-DonaTrack-Servicio,\nsolo /logistica/eventos)" as clave
-    component "Observabilidad (Entrega 7)\nMicrometer: métricas HTTP, de donaciones\ny de la bandeja de salida; tareas programadas\nBrave: trazas · logs JSON con traceId" as observabilidad
+    component "Observabilidad (Entrega 7)\nMicrometer: métricas HTTP, de donaciones\ny de la bandeja de salida; tareas programadas\nBrave: trazas · logs JSON con traceId\ny X-Correlation-Id" as observabilidad
     component "Seguridad (Entrega 6)\nSpring Security, resource server\nRS256 · emisor · audiencia · vigencia\npermisos por rol (claim rol)" as seguridad
     component "ControlDeAcceso\n(cada persona, lo suyo:\nclaim perfilId)" as acceso
 
     component "Controllers REST\n(id de correlación\nX-Correlation-Id)" as controllers
-    component "GlobalExceptionHandler\n400 · 403 · 404 · 405 · 409\n413 · 415 · 422 · 503" as errores
+    component "GlobalExceptionHandler\n400 · 403 · 404 · 405 · 409\n413 · 415 · 422 · 503\n(503 también sin base:\nespera 5 s una conexión)" as errores
 
     component "Services\ncomandos y consultas,\nmanejadores de logística" as services
     component "Procesos programados\n«@Scheduled», zona Argentina\n00:00 inactividad · 03:00 reconciliación\n03:30 matchmaking · 04:00 despacho\n(de a lotes de 100)" as crons
@@ -64,11 +65,11 @@ component "servicio-donaciones :8081" as donaciones {
     component "Importación CSV\n(lotes de 500 por transacción)" as csv
 
     component "Eventos de dominio\ny oyentes\n(bandeja de candidatos,\nnecesidades, avisos)" as eventos
-    component "Bandeja de salida (outbox)\n+ relay cada 5 s\n(un hilo por destino,\ncorte a los 30 s,\nreintentos con espera)" as outbox
+    component "Bandeja de salida (outbox)\n+ relay cada 5 s\n(un hilo por destino,\ncorte a los 30 s,\nreintentos con espera;\ncada aviso guarda la traza\ndel pedido: traceparent, V7)" as outbox
 
     component "Puertos de repositorio\n(interfaces.repositories)\n+ adaptadores" as repos
     component "ORM\nSpring Data JPA + Hibernate 6\n(ddl-auto=validate, carga diferida,\nlectura por lotes de 100,\nescritura por lotes de 50)" as orm
-    component "Migraciones\n(Flyway V1–V6)" as flyway
+    component "Migraciones\n(Flyway V1–V7)" as flyway
 
     component "Clientes HTTP\n(@HttpExchange + RestClient,\ntimeouts 2 s / 5 s)" as clientes
     component "NotificacionTransport\n(REST | AMQP con confirmación)" as transporte
@@ -85,7 +86,8 @@ queue "RabbitMQ\nexchange donatrack.notificaciones\ncola notificaciones.queue" a
 component "servicio-notificaciones :8084" as notificaciones <<externo>>
 component "servicio-incentivos :8083" as incentivos <<externo>>
 component "servicio-broker-logistica :8087" as broker <<externo>>
-component "Prometheus\n+ alertas" as prometheus <<externo>>
+component "Prometheus\n+ 11 alertas de Donaciones" as prometheus <<externo>>
+component "Alertmanager\n(mail a la administración:\nalertas críticas y altas)" as alertmanager <<externo>>
 component "Zipkin" as zipkin <<externo>>
 component "Loki (vía Promtail)" as loki <<externo>>
 component "servicio-autenticacion :8088\n(emite el JWT, publica\nlas claves públicas)" as autenticacion <<externo>>
@@ -101,7 +103,7 @@ seguridad --> controllers : rol permitido
 seguridad ..> autenticacion : GET /claves-publicas\n(con el primer token)
 controllers --> acceso : ¿es suyo?
 apiPublica -- limite
-broker --> apiEventos : callbacks de entrega\n(inicio-ruta, entrega-exitosa,\nentrega-fallida, regreso-deposito;\nidempotentes)
+broker --> apiEventos : callbacks de entrega\n(inicio-ruta, entrega-exitosa,\nentrega-fallida, regreso-deposito;\nidempotentes; inicio-ruta ignora\nlas donaciones que no conoce)
 apiEventos -- limite
 limite --> clave : avisos del broker
 clave --> seguridad : rol SERVICIO
@@ -109,10 +111,12 @@ operacion --> apiActuator
 broker ..> apiActuator : ¿está viva?
 apiActuator -- observabilidad
 prometheus --> apiMetricas
+prometheus --> alertmanager : alertas activas
 apiMetricas -- observabilidad
 observabilidad ..> repos : donaciones por estado\n(en otro hilo, cada 30 s)
 observabilidad ..> outbox : avisos sin enviar\n(en otro hilo, cada 15 s)
 observabilidad ..> zipkin : trazas
+outbox ..> zipkin : el envío sigue la traza\ndel pedido que lo originó
 observabilidad ..> loki : logs por la salida estándar
 
 ' ─────────────── CAPAS INTERNAS ───────────────
