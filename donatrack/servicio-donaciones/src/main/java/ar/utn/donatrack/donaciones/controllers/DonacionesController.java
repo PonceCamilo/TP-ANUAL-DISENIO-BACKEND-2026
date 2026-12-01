@@ -143,7 +143,9 @@ public class DonacionesController {
 
     @Operation(
             summary = "Cambiar el estado de una donación",
-            description = "Transiciona la donación al estado indicado, validando que la transición sea legal según el estado actual. Registra el cambio en el historial con el estado previo y el nombre de la transición.",
+            description = "Transiciona la donación al estado indicado, validando que la transición sea legal según el estado actual. Registra el cambio en el historial con el estado previo y el nombre de la transición. "
+                    + "Pedir EN_DEPOSITO para una donación que ya está en depósito no cambia nada (204). "
+                    + "Al volver al depósito, la donación deja de estar asignada y olvida el envío anterior (entidad, proveedor, seguimiento y ruta).",
             responses = {
                     @ApiResponse(responseCode = "204", description = "Estado actualizado"),
                     @ApiResponse(responseCode = "400", description = "Falta justificación para la transición"),

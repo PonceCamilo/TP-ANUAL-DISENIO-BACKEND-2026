@@ -184,6 +184,93 @@ class DonacionTest {
             assertThat(registro.getEstadoPrevio().nombre()).isEqualTo("EN_DEPOSITO");
             assertThat(registro.getJustificacion()).isEqualTo("Se pasó la fecha");
         }
+
+        @Test
+        @DisplayName("Pedir EN_DEPOSITO para una que ya está en depósito no cambia nada ni falla")
+        void yaEnDeposito() {
+            // Al devolver una entrega, el aviso de logística puede llegar antes que el
+            // cambio que hace el front: el segundo no tiene que ser un error.
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+            assertThat(donacion.getHistorialEstados()).isEmpty();
+            assertThat(donacion.eventosPendientes()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Repetir otro estado sigue siendo una transición ilegal")
+        void otroEstadoRepetido() {
+            donacion.cambiarEstadoManualmente("VENCIDA", "Se pasó la fecha");
+
+            assertThatThrownBy(() -> donacion.cambiarEstadoManualmente("VENCIDA", "otra vez"))
+                    .isInstanceOf(TransicionDeEstadoIlegalException.class);
+            assertThat(donacion.getHistorialEstados()).hasSize(1);
+        }
+    }
+
+    @Nested
+    @DisplayName("Vuelta al depósito: olvida la asignación y el envío anterior")
+    class VueltaAlDeposito {
+
+        private final UUID idEntidad = UUID.randomUUID();
+        private final UUID idRuta = UUID.randomUUID();
+
+        /** Asignada, despachada, en ruta y con la entrega fallida. */
+        @BeforeEach
+        void hastaEntregaFallida() {
+            donacion.asignarA(EntidadBeneficiaria.builder().id(idEntidad).razonSocial("Comedor Los Pibes").build());
+            donacion.despacharA(ProveedorLogistica.EXTERNA, "EXT-7838BF20");
+            donacion.registrarRuta(idRuta);
+            donacion.iniciarTraslado("ruta 1");
+            donacion.registrarEntregaFallida("nadie en el domicilio");
+        }
+
+        @Test
+        @DisplayName("Al volver al depósito deja de estar asignada y sin proveedor, seguimiento ni ruta")
+        void olvidaTodo() {
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+            assertThat(donacion.getIdEntidadBeneficiaria()).isNull();
+            assertThat(donacion.getFechaAsignacion()).isNull();
+            assertThat(donacion.asignacion()).isEqualTo(Asignacion.NINGUNA);
+            assertThat(donacion.getProveedorLogistica()).isNull();
+            assertThat(donacion.getIdSeguimientoLogistica()).isNull();
+            assertThat(donacion.getIdRutaLogistica()).isNull();
+        }
+
+        @Test
+        @DisplayName("El historial conserva a qué entidad se había asignado")
+        void historialConservaLaEntidad() {
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+
+            assertThat(donacion.getHistorialEstados())
+                    .anySatisfy(cambio -> assertThat(cambio.getJustificacion()).contains("Comedor Los Pibes"));
+            assertThat(donacion.getHistorialEstados().getLast().getNombreTransicion())
+                    .isEqualTo("Cambio manual de ENTREGA_FALLIDA a EN_DEPOSITO");
+        }
+
+        @Test
+        @DisplayName("Se puede asignar de nuevo, a otra entidad")
+        void reasignable() {
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+            UUID otra = UUID.randomUUID();
+
+            donacion.asignarA(EntidadBeneficiaria.builder().id(otra).razonSocial("Hogar Santa Ana").build());
+
+            assertThat(donacion.getIdEntidadBeneficiaria()).isEqualTo(otra);
+            assertThat(donacion.estaEnEstado("ASIGNACION_REALIZADA")).isTrue();
+        }
+
+        @Test
+        @DisplayName("Un reintento directo (ENTREGA_FALLIDA a EN_TRASLADO) conserva la entidad y la ruta")
+        void reintentoConservaTodo() {
+            donacion.iniciarTraslado("ruta 2");
+
+            assertThat(donacion.getIdEntidadBeneficiaria()).isEqualTo(idEntidad);
+            assertThat(donacion.getIdRutaLogistica()).isEqualTo(idRuta);
+            assertThat(donacion.getProveedorLogistica()).isEqualTo(ProveedorLogistica.EXTERNA);
+        }
     }
 
     @Nested

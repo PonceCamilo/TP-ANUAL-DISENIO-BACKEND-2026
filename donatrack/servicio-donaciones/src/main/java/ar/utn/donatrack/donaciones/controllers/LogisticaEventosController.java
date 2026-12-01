@@ -105,7 +105,8 @@ public class LogisticaEventosController {
 
     @Operation(
             summary = "La administración devolvió la donación al depósito",
-            description = "La donación pasa de ENTREGA_FALLIDA a EN_DEPOSITO y vuelve a poder asignarse. "
+            description = "La donación pasa de ENTREGA_FALLIDA a EN_DEPOSITO y vuelve a poder asignarse: deja de estar "
+                    + "asignada y olvida el envío anterior (entidad, proveedor, seguimiento y ruta). "
                     + "Un aviso repetido no cambia nada.",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Aviso procesado (o repetido, sin cambios)"),
