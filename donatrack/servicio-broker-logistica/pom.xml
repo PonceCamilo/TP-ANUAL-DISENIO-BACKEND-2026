@@ -27,6 +27,21 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Entrega 7 · Observabilidad: métricas para Prometheus y trazas para Zipkin.
+             El broker está en el medio de todo el flujo (Donaciones -> broker -> Logística
+             y vuelta): sin él la traza de una entrega quedaría cortada. -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.zipkin.reporter2</groupId>
+            <artifactId>zipkin-reporter-brave</artifactId>
+        </dependency>
         <!-- Ver comentario equivalente en servicio-logistica/pom.xml (CVE-2025-41249). -->
         <dependency>
             <groupId>org.springframework</groupId>

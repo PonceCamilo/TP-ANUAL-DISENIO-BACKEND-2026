@@ -13,8 +13,9 @@
 #   Promtail            lee los logs de los contenedores y los manda a Loki
 #   Autoheal            reinicia los contenedores que el healthcheck marca como unhealthy
 #
-# y ajusta servicio-notificaciones (healthcheck, política de reinicio, logs en JSON, gRPC) y
-# RabbitMQ (plugin de métricas para ver la profundidad de la cola).
+# y ajusta servicio-notificaciones (healthcheck, política de reinicio, logs en JSON, gRPC),
+# servicio-logistica y servicio-broker-logistica (healthcheck, política de reinicio, logs en
+# JSON y trazas), MongoDB (reinicio) y RabbitMQ (plugin de métricas para ver la cola).
 # ══════════════════════════════════════════════════════════════════════════════
 services:
 
@@ -46,6 +47,59 @@ services:
     depends_on:
       zipkin:
         condition: service_started
+
+  # ── Logística (Entrega 7) ─────────────────────────────────────────────────────
+  # Los puertos (9095 gRPC, 8090 Actuator interno) y la salud que consulta el broker ya
+  # están en el compose principal. Acá: autorestart, logs a Loki y trazas a Zipkin.
+  servicio-logistica:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    environment:
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_PROBABILIDAD: "1.0"
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+    healthcheck:
+      # Liveness, no readiness: ver el comentario del HEALTHCHECK en su Dockerfile.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/actuator/health/liveness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    # Tiempo para terminar los pedidos en curso y cerrar los flujos gRPC antes del corte.
+    stop_grace_period: 30s
+    depends_on:
+      zipkin:
+        condition: service_started
+
+  servicio-broker-logistica:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    environment:
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_PROBABILIDAD: "1.0"
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8091/actuator/health/liveness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    stop_grace_period: 30s
+    depends_on:
+      zipkin:
+        condition: service_started
+
+  # La base de Logística: si el proceso de Mongo se cae, Docker lo vuelve a levantar.
+  # Ya tiene healthcheck (primario y aceptando escrituras); el autoheal lo reinicia si
+  # queda colgado.
+  mongo:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
 
   rabbitmq:
     volumes:

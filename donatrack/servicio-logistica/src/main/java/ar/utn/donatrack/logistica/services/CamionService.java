@@ -3,6 +3,7 @@ package ar.utn.donatrack.logistica.services;
 import ar.utn.donatrack.logistica.dtos.request.CamionRequestDTO;
 import ar.utn.donatrack.logistica.dtos.request.UbicacionRequestDTO;
 import ar.utn.donatrack.logistica.dtos.response.CamionResponseDTO;
+import ar.utn.donatrack.logistica.eventos.UbicacionRegistrada;
 import ar.utn.donatrack.logistica.exceptions.CamionNoEncontradoException;
 import ar.utn.donatrack.logistica.exceptions.OperacionCamionIlegalException;
 import ar.utn.donatrack.logistica.exceptions.PatenteDuplicadaException;
@@ -13,6 +14,7 @@ import ar.utn.donatrack.logistica.models.flota.Camion;
 import ar.utn.donatrack.logistica.models.flota.EstadoCamion;
 import ar.utn.donatrack.logistica.models.planificacion.EstadoRuta;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,8 @@ public class CamionService implements CamionServiceInterface {
 
     private final CamionRepositoryInterface repositorio;
     private final RutaRepositoryInterface rutaRepositorio;
+    // Entrega 7: avisa la ubicación nueva al seguimiento en vivo (gRPC) y a las métricas.
+    private final ApplicationEventPublisher eventos;
 
     @Override
     public CamionResponseDTO registrar(CamionRequestDTO dto) {
@@ -106,6 +110,8 @@ public class CamionService implements CamionServiceInterface {
         camion.setLongitud(dto.getLongitud());
         camion.setUbicacionActualizadaEn(LocalDateTime.now());
         repositorio.guardar(camion);
+        // Los que escuchan este evento lo reciben cuando la transacción se confirma.
+        eventos.publishEvent(new UbicacionRegistrada(camion.getId()));
         return CamionResponseDTO.desde(camion);
     }
 

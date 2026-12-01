@@ -217,8 +217,17 @@ services:
     container_name: donatrack-servicio-logistica
     ports:
       - "8085:8085"
+      # Entrega 7: gRPC del seguimiento en vivo. Lo usa el front (otro compose), por eso
+      # se publica. El 8090 de Actuator NO se publica: solo lo ven Prometheus y el broker.
+      - "9095:9095"
     environment:
       SERVER_PORT: 8085
+      GRPC_PUERTO: 9095
+      MANAGEMENT_PORT: 8090
+      SALUD_DETALLE: always
+      # Sin el compose de observabilidad no hay Zipkin: no se mandan trazas (los logs
+      # igual llevan traceId). docker-compose.observabilidad.yml lo sube a 1.0.
+      TRACING_PROBABILIDAD: "0"
       INTEGRACIONES_PROVEEDOR_RUTEO_URL: http://localhost:8085/ruteo/planificar
       INTEGRACIONES_BROKER_EVENTOS_URL: http://servicio-broker-logistica:8087/api/broker/eventos/donatrack
       SPRING_DOCKER_COMPOSE_ENABLED: "false"
@@ -287,8 +296,14 @@ services:
       SERVER_PORT: 8087
       BROKER_DONACIONES_URL: http://servicio-donaciones:8081
       BROKER_PROVEEDORES_DONATRACK_URL: http://servicio-logistica:8085
+      # Entrega 7: el readiness de Logística (puerto interno) dice si de verdad puede
+      # planificar: Mongo y el proveedor de ruteo arriba, no solo el proceso.
+      BROKER_PROVEEDORES_DONATRACK_HEALTH_URL: http://servicio-logistica:8090/actuator/health/readiness
       BROKER_PROVEEDORES_EXTERNA_URL: http://servicio-logistica-externa:8086
       BROKER_PROVEEDORES_PRIORIDAD: DONATRACK,EXTERNA
+      MANAGEMENT_PORT: 8091
+      SALUD_DETALLE: always
+      TRACING_PROBABILIDAD: "0"
       # Entrega 6: clave que manda a servicio-logistica al planificar.
       DONATRACK_SERVICIOS_KEY: ${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
     networks:
