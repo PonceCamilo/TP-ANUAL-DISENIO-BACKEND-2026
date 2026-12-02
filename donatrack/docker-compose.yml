@@ -166,6 +166,9 @@ services:
     container_name: donatrack-notificaciones
     ports:
       - "8084:8084"
+      # Entrega 7: puerto del servidor gRPC (Suscribir), para que el front lo
+      # consuma en tiempo real sin tener que hacer polling.
+      - "9094:9094"
     environment:
       - spring.datasource.url=jdbc:postgresql://postgres:5432/notificaciones_db
       - spring.datasource.username=donatrack
