@@ -228,6 +228,9 @@ services:
       - "9095:9095"
     environment:
       SERVER_PORT: 8085
+      # La imagen usa UTC. Sin esto, LocalDateTime.now() guarda la ubicación
+      # (y el inicio de ruta y la entrega) tres horas adelante de Argentina.
+      TZ: America/Argentina/Buenos_Aires
       GRPC_PUERTO: 9095
       MANAGEMENT_PORT: 8090
       SALUD_DETALLE: always
