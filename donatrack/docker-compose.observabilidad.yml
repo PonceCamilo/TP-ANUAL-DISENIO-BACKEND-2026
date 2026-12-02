@@ -1,43 +1,29 @@
-# ══════════════════════════════════════════════════════════════════════════════
-# Entrega 7 · Observabilidad, monitoreo proactivo y autorestart.
-#
 # Se usa COMBINADO con el compose principal, sin modificarlo:
-#
-#   docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up --build
-#
+# Para correrlo docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up --build
+
 # Agrega:
 #   Prometheus  :9090   métricas y reglas de alerta         (observabilidad + monitoreo)
 #   Alertmanager:9093   avisa por mail las alertas críticas y altas (si hay MAIL_* en el .env)
 #   Grafana     :3000   tableros (usuario admin / GRAFANA_PASSWORD, por defecto "donatrack")
 #   Zipkin      :9411   trazas distribuidas
-#   Loki        (3100)  almacén de logs, interno
+#   Loki        (3100)  almacén de logs interno
 #   Promtail            lee los logs de los contenedores y los manda a Loki
 #   Autoheal            reinicia los contenedores que el healthcheck marca como unhealthy
-#
-# y ajusta servicio-notificaciones y servicio-donaciones (healthcheck, política de reinicio,
-# logs en JSON), PostgreSQL y RabbitMQ (reinicio; RabbitMQ además con el plugin de métricas
-# para ver la profundidad de la cola).
-# ══════════════════════════════════════════════════════════════════════════════
 services:
-
   servicio-notificaciones:
-    # Política de reinicio ante FALLO DEL PROCESO (se cae, lo mata el kernel por memoria, etc.).
+    # Política de reinicio ante FALLO DEL PROCESO
+    # Reinicio ante FALLO DE SALUD: el proceso sigue pero no responde. Docker solo marca unhealthy; quien reinicia es el contenedor autoheal.
     restart: unless-stopped
-    # Reinicio ante FALLO DE SALUD: el proceso sigue pero no responde (colgado, deadlock).
-    # Docker solo marca unhealthy; quien reinicia es el contenedor autoheal, por esta etiqueta.
     labels:
       autoheal: "true"
       donatrack.logs: "true"
     ports:
-      # gRPC. El de Actuator (8089) NO se publica: solo lo ven Prometheus y el healthcheck.
       - "9094:9094"
     environment:
       - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
-      # Logs en JSON con traceId y spanId: así los entiende Loki y se enlazan con las trazas.
       - LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
       - GRPC_PUERTO=9094
     healthcheck:
-      # Liveness (no readiness): ver el comentario del HEALTHCHECK en el Dockerfile.
       test: ["CMD-SHELL", "curl -fsS http://localhost:8089/actuator/health/liveness || exit 1"]
       interval: 15s
       timeout: 5s
@@ -73,12 +59,64 @@ services:
     labels:
       autoheal: "true"
 
+  # ── Logística (Entrega 7) ─────────────────────────────────────────────────────
+  # Los puertos (9095 gRPC, 8090 Actuator interno) y la salud que consulta el broker ya
+  # están en el compose principal. Acá: autorestart, logs a Loki y trazas a Zipkin.
+  servicio-logistica:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    environment:
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_PROBABILIDAD: "1.0"
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+    healthcheck:
+      # Liveness, no readiness: ver el comentario del HEALTHCHECK en su Dockerfile.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/actuator/health/liveness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    # Tiempo para terminar los pedidos en curso y cerrar los flujos gRPC antes del corte.
+    stop_grace_period: 30s
+    depends_on:
+      zipkin:
+        condition: service_started
+
+  servicio-broker-logistica:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    environment:
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_PROBABILIDAD: "1.0"
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8091/actuator/health/liveness || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+    stop_grace_period: 30s
+    depends_on:
+      zipkin:
+        condition: service_started
+
+  # La base de Logística: si el proceso de Mongo se cae, Docker lo vuelve a levantar.
+  # Ya tiene healthcheck (primario y aceptando escrituras); el autoheal lo reinicia si
+  # queda colgado.
+  mongo:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+
   rabbitmq:
     restart: unless-stopped
     labels:
       autoheal: "true"
     volumes:
-      # Habilita rabbitmq_prometheus (puerto 15692) además del panel de administración.
       - ./observabilidad/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
 
   prometheus:
@@ -90,6 +128,7 @@ services:
       - ./observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observabilidad/prometheus/alertas.yml:/etc/prometheus/alertas.yml:ro
       - ./observabilidad/prometheus/alertas-donaciones.yml:/etc/prometheus/alertas-donaciones.yml:ro
+      - ./observabilidad/prometheus/alertas-incentivos.yml:/etc/prometheus/alertas-incentivos.yml:ro
       - datos-prometheus:/prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml
@@ -151,7 +190,6 @@ services:
     command: ["-config.file=/etc/promtail/promtail-config.yml"]
     volumes:
       - ./observabilidad/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
-      # Solo lectura: promtail necesita listar contenedores y leer sus logs, no modificarlos.
       - /var/run/docker.sock:/var/run/docker.sock:ro
     depends_on:
       - loki
@@ -166,7 +204,7 @@ services:
       - "3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
-      # Solo para desarrollo. Con otro valor en .env (GRAFANA_PASSWORD) no queda la clave por defecto.
+      # Con otro valor en .env (GRAFANA_PASSWORD) no queda la clave por defecto.
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-donatrack}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:

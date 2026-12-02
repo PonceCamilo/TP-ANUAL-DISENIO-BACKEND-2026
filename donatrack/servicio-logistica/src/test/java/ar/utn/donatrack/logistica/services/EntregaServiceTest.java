@@ -372,7 +372,7 @@ class EntregaServiceTest {
     class RegresoADeposito {
 
         @Test
-        @DisplayName("Una entrega NO_RECIBIDA vuelve a LISTO_PARA_ENTREGAR sin publicar eventos")
+        @DisplayName("Una entrega NO_RECIBIDA vuelve a LISTO_PARA_ENTREGAR y avisa REGRESO_DEPOSITO al broker")
         void vuelveAListoParaEntregar() {
             Entrega entrega = entregaEnEstado(EstadoEntrega.NO_RECIBIDA);
             entrega.registrarCambio(EstadoEntrega.NO_RECIBIDA, MotivoFalloEntrega.ENTIDAD_AUSENTE, null);
@@ -382,9 +382,13 @@ class EntregaServiceTest {
             servicio.regresarADeposito(entrega.getId());
 
             assertThat(entrega.getEstado()).isEqualTo(EstadoEntrega.LISTO_PARA_ENTREGAR);
-            assertThat(entrega.getObservacion()).isEqualTo("Regreso a depósito");
+            assertThat(entrega.getObservacion()).isEqualTo(Entrega.DEVUELTA_AL_DEPOSITO);
             verify(rutaRepositorio).guardar(ruta);
-            verifyNoInteractions(eventPublisher);
+            // La donación vuelve a EN_DEPOSITO en Donaciones: se le avisa por el broker.
+            ArgumentCaptor<EntregaEvento> evento = ArgumentCaptor.forClass(EntregaEvento.class);
+            verify(eventPublisher).publicar(evento.capture());
+            assertThat(evento.getValue().getTipo()).isEqualTo(TipoEventoLogistica.REGRESO_DEPOSITO);
+            assertThat(evento.getValue().getIdDonacion()).isEqualTo(entrega.getIdDonacion());
             verifyNoInteractions(planificacionService);
         }
 

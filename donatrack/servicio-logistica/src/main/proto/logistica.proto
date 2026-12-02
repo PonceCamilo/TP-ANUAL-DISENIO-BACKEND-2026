@@ -1,0 +1,78 @@
+// Entrega 7 · Contrato gRPC del Servicio de Logística.
+//
+// Para qué: el seguimiento de una ruta en el mapa. Hasta la Entrega 6 el front le
+// preguntaba a Logística cada 15 segundos (dos GET: la ruta y el camión), haya o no
+// novedades. Con SeguirRuta el front abre UN flujo (server streaming) y Logística le
+// EMPUJA cada cambio apenas queda guardado: la posición que informa el chofer, el
+// inicio y el fin de la ruta, y cada entrega confirmada o no recibida.
+//
+//   Navegador <-- SSE -- Front (servidor) <-- gRPC -- Logística
+//
+// Autenticación (metadata de la llamada, el equivalente a los headers HTTP):
+//   authorization: Bearer <JWT de Autenticación>
+// Puede seguir una ruta quien puede verla por REST (GET /api/logistica/rutas/{id}):
+// la administración, el chofer, la persona donante (el front confirma antes con
+// Donaciones que la donación es suya) y la entidad beneficiaria si la ruta pasa por ella.
+//
+// El flujo se cierra solo cuando la ruta termina o a los 55 minutos (el JWT dura 60):
+// el cliente se vuelve a conectar y a autenticar.
+//
+// IMPORTANTE: el front tiene una copia de este archivo (src/main/proto/logistica.proto
+// en TP-DISENIO-FRONT). Si se cambia, hay que copiarlo allá también. Agregar campos
+// nuevos con números nuevos es compatible; cambiar o reusar un número no lo es.
+
+syntax = "proto3";
+
+package donatrack.logistica.v1;
+
+option java_multiple_files = true;
+option java_package = "ar.utn.donatrack.logistica.grpc.generado";
+option java_outer_classname = "LogisticaProto";
+
+service SeguimientoLogistica {
+  // Primer mensaje: la foto actual (TIPO_ESTADO_INICIAL). Después, un mensaje por
+  // cada cambio. Si la ruta termina, manda el último estado y cierra el flujo.
+  rpc SeguirRuta (SeguirRutaRequest) returns (stream ActualizacionRuta);
+}
+
+message SeguirRutaRequest {
+  string ruta_id = 1;
+}
+
+// Qué cambió (todas las actualizaciones traen el estado completo, no solo la diferencia).
+enum TipoActualizacion {
+  TIPO_NO_ESPECIFICADO = 0;
+  TIPO_ESTADO_INICIAL = 1;  // apenas se abre el flujo
+  TIPO_POSICION = 2;        // el chofer informó dónde está el camión
+  TIPO_ESTADO_RUTA = 3;     // la ruta se inició o terminó
+  TIPO_ENTREGA = 4;         // una entrega se confirmó o no se recibió
+}
+
+enum EstadoRuta {
+  ESTADO_RUTA_NO_ESPECIFICADO = 0;
+  ESTADO_RUTA_PLANIFICADA = 1;
+  ESTADO_RUTA_INICIADA = 2;
+  ESTADO_RUTA_FINALIZADA = 3;
+}
+
+message Posicion {
+  double latitud = 1;
+  double longitud = 2;
+  // Hora en que llegó al servidor, ISO-8601 sin zona (como la API REST).
+  string actualizada_en = 3;
+}
+
+message ActualizacionRuta {
+  TipoActualizacion tipo = 1;
+  string ruta_id = 2;
+  EstadoRuta estado = 3;
+  string patente = 4;
+  // Ausente mientras el chofer no haya informado una posición en este viaje.
+  Posicion posicion = 5;
+  // Avance de la ruta, sin datos de cada entidad.
+  int32 entregas_total = 6;
+  int32 entregas_entregadas = 7;
+  int32 entregas_no_recibidas = 8;
+  // Cuándo se generó este mensaje, ISO-8601.
+  string generada_en = 9;
+}

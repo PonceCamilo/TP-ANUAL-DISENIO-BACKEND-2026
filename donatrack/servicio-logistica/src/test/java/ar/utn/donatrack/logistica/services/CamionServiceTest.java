@@ -21,6 +21,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import ar.utn.donatrack.logistica.eventos.UbicacionRegistrada;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -47,6 +49,9 @@ class CamionServiceTest {
     @Mock
     private RutaRepositoryInterface rutaRepositorio;
 
+    @Mock
+    private ApplicationEventPublisher eventos;
+
     @Captor
     private ArgumentCaptor<Camion> camionCaptor;
 
@@ -55,7 +60,7 @@ class CamionServiceTest {
 
     @BeforeEach
     void crearServicio() {
-        servicio = new CamionService(repositorio, rutaRepositorio);
+        servicio = new CamionService(repositorio, rutaRepositorio, eventos);
     }
 
     private Camion camionEn(EstadoCamion estado) {
@@ -193,6 +198,8 @@ class CamionServiceTest {
             assertThat(resultado.getUbicacionActualizadaEn()).isAfter(antes);
             verify(repositorio).guardar(camionCaptor.capture());
             assertThat(camionCaptor.getValue().getLatitud()).isEqualTo(-34.6);
+            // Entrega 7: el seguimiento en vivo y las métricas se enteran por este evento.
+            verify(eventos).publishEvent(new UbicacionRegistrada(idCamion));
         }
 
         @Test
@@ -203,6 +210,7 @@ class CamionServiceTest {
             assertThatThrownBy(() -> servicio.registrarUbicacion(idCamion, ubicacion()))
                     .isInstanceOf(OperacionCamionIlegalException.class);
             verify(repositorio, never()).guardar(any());
+            verify(eventos, never()).publishEvent(any(Object.class));
         }
 
         @Test

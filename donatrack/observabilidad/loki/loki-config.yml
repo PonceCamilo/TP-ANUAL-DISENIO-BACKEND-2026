@@ -1,5 +1,3 @@
-# Entrega 7 · Loki: almacén de logs de un solo nodo, con datos en el disco del contenedor.
-# Suficiente para desarrollo y la defensa; en producción iría con almacenamiento de objetos.
 auth_enabled: false
 
 server:
