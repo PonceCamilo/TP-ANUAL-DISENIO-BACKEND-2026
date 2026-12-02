@@ -124,6 +124,15 @@ public class AutenticacionService {
                 .filter(CuentaChofer.class::isInstance)
                 .map(CuentaChofer.class::cast)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No encontramos ese chofer."));
+        if (camionId != null) {
+            cuentas.buscarChoferesPorCamion(camionId).stream()
+                    .filter(otro -> !otro.id().equals(choferId))
+                    .findFirst()
+                    .ifPresent(otro -> {
+                        throw new ResponseStatusException(HttpStatus.CONFLICT,
+                                "Ese camión ya está asignado a " + otro.nombre() + ".");
+                    });
+        }
         chofer.asignarCamion(camionId);
         return chofer;
     }

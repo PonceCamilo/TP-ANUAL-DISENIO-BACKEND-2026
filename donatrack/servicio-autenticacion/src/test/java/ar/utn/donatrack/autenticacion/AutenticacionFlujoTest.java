@@ -93,6 +93,40 @@ class AutenticacionFlujoTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.camionId").value(camion.toString()));
     }
 
+    @Test
+    @DisplayName("Un camión no puede quedar asignado a dos choferes")
+    void noAsignaElMismoCamionADosChoferes() throws Exception {
+        String admin = ingresar("admin@example.test", "admin-test-2026", "ADMINISTRADOR");
+        String ana = crearChofer(admin, "Ana", "ana-chofer@example.test");
+        String luis = crearChofer(admin, "Luis", "luis-chofer@example.test");
+        UUID camion = UUID.randomUUID();
+        byte[] asignacion = json.writeValueAsBytes(Map.of("camionId", camion));
+
+        http.perform(put("/api/autenticacion/choferes/{id}/camion", ana).header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(asignacion))
+                .andExpect(status().isOk());
+        http.perform(put("/api/autenticacion/choferes/{id}/camion", ana).header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(asignacion))
+                .andExpect(status().isOk());
+        http.perform(put("/api/autenticacion/choferes/{id}/camion", luis).header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(asignacion))
+                .andExpect(status().isConflict())
+                .andExpect(status().reason("Ese camión ya está asignado a Ana."));
+        String sesionLuis = ingresar("luis-chofer@example.test", "chofer-test-2026", "CHOFER");
+        http.perform(get("/api/autenticacion/sesion").header("Authorization", "Bearer " + sesionLuis))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.camionId").isEmpty());
+    }
+
+    private String crearChofer(String admin, String nombre, String email) throws Exception {
+        byte[] alta = json.writeValueAsBytes(Map.of("nombre", nombre, "email", email, "password", "chofer-test-2026"));
+        String cuerpo = http.perform(post("/api/autenticacion/choferes").header("Authorization", "Bearer " + admin)
+                        .contentType(MediaType.APPLICATION_JSON).content(alta))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return json.readTree(cuerpo).get("id").asText();
+    }
+
     private String ingresar(String email, String password, String rol) throws Exception {
         return token(http.perform(post("/api/autenticacion/ingreso").contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsBytes(Map.of("email", email, "password", password, "rol", rol))))

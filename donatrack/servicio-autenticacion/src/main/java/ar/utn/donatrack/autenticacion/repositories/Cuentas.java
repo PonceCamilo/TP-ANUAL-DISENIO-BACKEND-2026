@@ -1,6 +1,7 @@
 package ar.utn.donatrack.autenticacion.repositories;
 
 import ar.utn.donatrack.autenticacion.models.Cuenta;
+import ar.utn.donatrack.autenticacion.models.CuentaChofer;
 import ar.utn.donatrack.autenticacion.models.CuentaDonante;
 import ar.utn.donatrack.autenticacion.models.CuentaEntidadBeneficiaria;
 import ar.utn.donatrack.autenticacion.models.Rol;
@@ -24,4 +25,7 @@ public interface Cuentas extends JpaRepository<Cuenta, UUID> {
 
     @Query("select e from CuentaEntidadBeneficiaria e where e.googleSub = ?1")
     Optional<CuentaEntidadBeneficiaria> buscarEntidadPorGoogleSub(String googleSub);
+
+    @Query("select c from CuentaChofer c where c.camionId = ?1")
+    List<CuentaChofer> buscarChoferesPorCamion(UUID camionId);
 }
