@@ -44,6 +44,8 @@ class ActuatorTest {
                 new FileSystemResource("src/main/resources/application.properties"));
         produccion.stringPropertyNames().stream()
                 .filter(clave -> clave.startsWith("management."))
+                // Con MockMvc no hay puertos: Actuator queda junto a la API, el caso más expuesto.
+                .filter(clave -> !clave.equals("management.server.port"))
                 .forEach(clave -> registro.add(clave, () -> produccion.getProperty(clave)));
     }
 
@@ -73,6 +75,7 @@ class ActuatorTest {
         mvc.perform(get("/actuator/health/readiness").with(anonymous())).andExpect(status().isOk());
         mvc.perform(get("/actuator/info").with(anonymous())).andExpect(status().isOk());
         mvc.perform(get("/actuator/metrics/jvm.memory.used").with(anonymous())).andExpect(status().isUnauthorized());
+        mvc.perform(get("/actuator/prometheus").with(anonymous())).andExpect(status().isUnauthorized());
     }
 
     @Test

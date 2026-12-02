@@ -26,6 +26,15 @@ public interface DonacionJpaRepository extends JpaRepository<Donacion, UUID>, Jp
 
     List<Donacion> findByEstadoNombreAndIdGreaterThan(String estadoNombre, UUID id, Pageable lote);
 
+    @Query("SELECT d.estadoNombre AS estado, COUNT(d) AS total FROM Donacion d GROUP BY d.estadoNombre")
+    List<TotalPorEstado> contarPorEstado();
+
+    interface TotalPorEstado {
+        String getEstado();
+
+        long getTotal();
+    }
+
     boolean existsByIdDonante(UUID idDonante);
 
     boolean existsByIdEntidadBeneficiaria(UUID idEntidadBeneficiaria);

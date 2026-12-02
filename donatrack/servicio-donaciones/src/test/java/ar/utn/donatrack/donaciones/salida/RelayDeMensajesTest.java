@@ -62,7 +62,7 @@ class RelayDeMensajesTest {
 
     private RelayDeMensajes relayCon(EnviadorDeMensajes... enviadores) {
         return new RelayDeMensajes(mensajes, List.of(enviadores), TransactionOperations.withoutTransaction(),
-                PropiedadesDePrueba.porDefecto());
+                PropiedadesDePrueba.porDefecto(), TrazaDeSalida.sinTrazas());
     }
 
     @BeforeEach

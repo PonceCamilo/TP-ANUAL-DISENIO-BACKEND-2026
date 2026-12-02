@@ -8,6 +8,7 @@ import ar.utn.donatrack.donaciones.util.SolicitudPagina;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +37,9 @@ public interface RepositorioDonaciones {
      * páginas sean estables.
      */
     Pagina<Donacion> buscar(FiltroDonaciones filtro, SolicitudPagina pagina);
+
+    /** Cuántas donaciones hay en cada estado. Un estado sin donaciones no aparece. */
+    Map<String, Long> contarPorEstado();
 
     Optional<Donacion> buscarPorId(UUID id);
 

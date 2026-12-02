@@ -295,11 +295,32 @@ public class Donacion extends EntidadPersistible {
         this.estadoNombre = nuevo.nombre();
         historialEstados.add(CambioEstado.de(previo, nuevo, nombreTransicion, justificacion));
         registrarEvento(new DonacionCambioDeEstado(id, previo.nombre(), nuevo.nombre()));
+        if (nuevo.es(EN_DEPOSITO)) {
+            olvidarAsignacionYEnvio();
+        }
         if (nuevo.es(ENTREGADA)) {
             this.fechaEntrega = cuando;
             registrarEvento(new DonacionEntregada(id, idDonante, idEntidadBeneficiaria, subcategoria, cantidadTotal(),
                     cuando));
         }
+    }
+
+    /**
+     * Al depósito se vuelve solo desde una entrega fallida, para replanificar desde
+     * cero: la donación ya no es de esa entidad ni viaja en esa ruta. Antes las
+     * conservaba, y la entidad la seguía viendo como suya y el enlace de seguimiento
+     * apuntaba a la ruta vieja.
+     *
+     * Se olvidan la asignación (al guardar, el repositorio descuenta la recepción de
+     * la entidad), el proveedor, el seguimiento y la ruta. Lo que pasó queda en el
+     * historial de estados, que nombra a la entidad al asignar.
+     */
+    private void olvidarAsignacionYEnvio() {
+        this.idEntidadBeneficiaria = null;
+        this.fechaAsignacion = null;
+        this.proveedorLogistica = null;
+        this.idSeguimientoLogistica = null;
+        this.idRutaLogistica = null;
     }
 
     /**
@@ -420,11 +441,20 @@ public class Donacion extends EntidadPersistible {
      * El nombre de la transición se deriva del estado de origen y el de destino
      * ("Cambio manual de EN_DEPOSITO a VENCIDA"): antes lo mandaba el cliente como
      * texto libre y el historial podía decir cualquier cosa.
+     *
+     * Pedir EN_DEPOSITO para una donación que ya está en depósito no cambia nada.
+     * Al devolver una entrega no recibida llegan dos pedidos, en cualquier orden: el
+     * aviso de logística (regreso-deposito, por el broker) y el cambio que hace el
+     * front. Antes, si el aviso llegaba primero, el segundo era una transición
+     * ilegal y la administración veía un error aunque la donación quedaba bien.
      */
     public void cambiarEstadoManualmente(String estadoDestino, String justificacion) {
         if (ASIGNACION_REALIZADA.equals(estadoDestino)) {
             throw new TransicionReservadaException(estadoDestino,
                     "se llega asignando la donación (PATCH /donaciones/" + id + "/asignar).");
+        }
+        if (EN_DEPOSITO.equals(estadoDestino) && estaEnEstado(EN_DEPOSITO)) {
+            return;
         }
         cambiarEstado(estadoDestino, "Cambio manual de " + estadoNombre + " a " + estadoDestino, justificacion);
     }

@@ -3,6 +3,7 @@
 
 # Agrega:
 #   Prometheus  :9090   métricas y reglas de alerta         (observabilidad + monitoreo)
+#   Alertmanager:9093   avisa por mail las alertas críticas y altas (si hay MAIL_* en el .env)
 #   Grafana     :3000   tableros (usuario admin / GRAFANA_PASSWORD, por defecto "donatrack")
 #   Zipkin      :9411   trazas distribuidas
 #   Loki        (3100)  almacén de logs interno
@@ -34,7 +35,34 @@ services:
       zipkin:
         condition: service_started
 
+  servicio-donaciones:
+    # Reinicio si el proceso se cae; si sigue vivo pero no responde, lo reinicia autoheal
+    # (el healthcheck está en su Dockerfile).
+    restart: unless-stopped
+    stop_grace_period: 30s
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    environment:
+      # Puerto de Actuator, sin publicar: solo lo lee Prometheus por la red interna.
+      - MANAGEMENT_PORT=8089
+      - ZIPKIN_EXPORTAR=true
+      - ZIPKIN_URL=http://zipkin:9411/api/v2/spans
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash
+
+  # La base y la cola de las que dependen Donaciones (y otros servicios) también se
+  # reinician: si se cae PostgreSQL, Donaciones no se reinicia (no serviría de nada,
+  # su liveness no mira la base) y queda sin poder atender hasta que la base vuelva.
+  # Las dos ya tienen healthcheck en el compose principal.
+  postgres:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+
   rabbitmq:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
     volumes:
       - ./observabilidad/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
 
@@ -46,11 +74,39 @@ services:
     volumes:
       - ./observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./observabilidad/prometheus/alertas.yml:/etc/prometheus/alertas.yml:ro
+      - ./observabilidad/prometheus/alertas-donaciones.yml:/etc/prometheus/alertas-donaciones.yml:ro
       - ./observabilidad/prometheus/alertas-incentivos.yml:/etc/prometheus/alertas-incentivos.yml:ro
       - datos-prometheus:/prometheus
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.retention.time=7d
+    depends_on:
+      - alertmanager
+    restart: unless-stopped
+    networks:
+      - donatrack-net
+
+  # Recibe las alertas activas de Prometheus y avisa por mail a la administración las
+  # críticas y altas (observabilidad/alertmanager/iniciar.sh). Sin MAIL_HOST en el
+  # .env no manda nada: las alertas se ven en su panel.
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: donatrack-alertmanager
+    entrypoint: ["/bin/sh", "/etc/alertmanager/iniciar.sh"]
+    ports:
+      - "9093:9093"
+    environment:
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      AUTH_ADMINISTRADOR_EMAIL: ${AUTH_ADMINISTRADOR_EMAIL:-}
+      ALERTAS_EMAIL: ${ALERTAS_EMAIL:-}
+      ALERTAS_REMITENTE: ${ALERTAS_REMITENTE:-}
+      ALERTAS_SMTP_TLS: ${ALERTAS_SMTP_TLS:-true}
+    volumes:
+      - ./observabilidad/alertmanager/iniciar.sh:/etc/alertmanager/iniciar.sh:ro
+      - datos-alertmanager:/alertmanager
     restart: unless-stopped
     networks:
       - donatrack-net
@@ -95,6 +151,7 @@ services:
       - "3000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
+      # Con otro valor en .env (GRAFANA_PASSWORD) no queda la clave por defecto.
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-donatrack}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
@@ -110,6 +167,8 @@ services:
       - donatrack-net
 
   # Reinicia los contenedores con la etiqueta autoheal=true cuando están unhealthy.
+  # Necesita escribir en el socket de Docker (para ejecutar el restart): es la contracara de
+  # tener autorestart, y por eso solo se incluye en este compose de observabilidad.
   autoheal:
     image: willfarrell/autoheal:1.2.0
     container_name: donatrack-autoheal
@@ -124,5 +183,6 @@ services:
 
 volumes:
   datos-prometheus:
+  datos-alertmanager:
   datos-grafana:
   datos-loki:

@@ -14,6 +14,9 @@ public final class Roles {
     public static final String ADMINISTRADOR = "ADMINISTRADOR";
     public static final String CHOFER = "CHOFER";
 
+    /** Otro servicio, autenticado por la clave entre servicios y no por un token (Entrega 7). */
+    public static final String SERVICIO = "SERVICIO";
+
     private Roles() {
     }
 }

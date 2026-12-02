@@ -1,0 +1,126 @@
+@startuml donaciones-despliegue
+
+left to right direction
+hide stereotype
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam nodesep 28
+skinparam ranksep 95
+skinparam ArrowColor #4A4A4A
+skinparam node {
+    BackgroundColor White
+    BorderColor #5A5A5A
+    BackgroundColor<<foco>> #FFF3CD
+    BorderColor<<foco>> #B8860B
+    BackgroundColor<<observabilidad>> #E8E4F3
+    BorderColor<<observabilidad>> #6A5ACD
+}
+skinparam database {
+    BackgroundColor #EAF3E6
+    BorderColor #5E8C4A
+}
+skinparam queue {
+    BackgroundColor #FDF6E3
+    BorderColor #8B7355
+}
+
+' Diagrama de despliegue (Entrega 7): todos los contenedores, con el detalle en
+' servicio-donaciones. Sale de docker-compose.yml, de
+' docker-compose.observabilidad.yml y del compose del front.
+' Amarillo: Donaciones. Violeta: solo con docker-compose.observabilidad.yml.
+
+title DonaTrack · Diagrama de despliegue · Entrega 7 (detalle del Servicio de Donaciones)
+
+node "Equipo de la persona\n(navegador)" as navegador
+node "Equipo de operación\n(navegador)" as consola
+node "Servidor de correo\n(SMTP del .env: MAIL_*)" as smtp
+
+node "Servidor (Docker Engine)" as servidor {
+
+    node "donatrack-frontend :8080\n(compose propio, otro repositorio)\nJRE 21 · donatrack-frontend.jar" as front
+
+    node "red donatrack-net" as red {
+
+        node "**donatrack-donaciones**\nJRE 21 · servicio-donaciones.jar\n8081 API y salud (publicado)\n8089 Actuator y métricas (interno)\nrestart: unless-stopped + autoheal\nhealthcheck: liveness en 8081\nusuario sin privilegios (no root)" as donaciones <<foco>>
+
+        node "servicio-autenticacion :8088\nJRE 21 · volumen claves-autenticacion" as autenticacion
+        node "donatrack-servicio-incentivos :8083\nJRE 21" as incentivos
+        node "donatrack-servicio-broker-logistica :8087\nJRE 21" as broker
+        node "donatrack-notificaciones :8084\ngRPC :9094 · 8089 interno\nJRE 21 · autoheal" as notificaciones
+        node "donatrack-servicio-logistica :8085\nJRE 21" as logistica
+        node "donatrack-servicio-logistica-externa :8086\nJRE 21" as externa
+
+        database "donatrack-postgres\nPostgreSQL 16 :5432\n(5433 en el host)\ndonaciones_db · incentivos_db\nnotificaciones_db\nrestart + autoheal" as postgres
+        database "postgres-autenticacion\nPostgreSQL 16 :5432 (interno)\nautenticacion_db" as pgauth
+        database "donatrack-mongo\nMongoDB 7 :27017\nlogistica" as mongo
+        queue "donatrack-rabbitmq\nRabbitMQ 3 :5672\nnotificaciones.queue\nrestart + autoheal" as rabbit
+
+        node "donatrack-grafana :3000" as grafana <<observabilidad>>
+        node "donatrack-prometheus :9090\nreglas de alerta de cada servicio\n(11 de Donaciones)" as prometheus <<observabilidad>>
+        node "donatrack-alertmanager :9093\nmail a la administración\n(alertas críticas y altas)" as alertmanager <<observabilidad>>
+        node "donatrack-zipkin :9411" as zipkin <<observabilidad>>
+        node "donatrack-loki :3100 (interno)" as loki <<observabilidad>>
+        node "donatrack-promtail" as promtail <<observabilidad>>
+    }
+
+    node "donatrack-autoheal\n(sin red: usa el socket de Docker)" as autoheal <<observabilidad>>
+}
+
+' ── Uso del sistema ──
+navegador --> front : HTTP
+front --> donaciones : REST 8081 + JWT
+front --> autenticacion : REST 8088
+front ..> notificaciones : REST 8084
+front ..> incentivos : REST 8083
+front ..> logistica : REST 8085
+
+' ── Donaciones y los demás ──
+donaciones --> autenticacion : REST: claves públicas\ny cuentas importadas
+donaciones --> incentivos : REST + clave
+donaciones --> broker : REST: envíos
+broker --> donaciones : REST: eventos de entrega\n(clave opcional)
+donaciones --> rabbit : AMQP
+donaciones --> postgres : JDBC
+rabbit --> notificaciones : AMQP
+broker --> logistica : REST
+broker --> externa : REST
+autenticacion --> pgauth : JDBC
+incentivos --> postgres : JDBC
+incentivos --> rabbit : AMQP
+notificaciones --> postgres : JDBC
+logistica --> mongo
+
+' ── Observabilidad ──
+consola --> grafana : 3000
+consola --> prometheus : 9090
+consola --> zipkin : 9411
+consola --> alertmanager : 9093
+prometheus --> alertmanager : alertas activas
+alertmanager ..> smtp : SMTP
+grafana --> prometheus
+grafana --> zipkin
+grafana --> loki
+promtail --> loki : logs
+prometheus ..> donaciones : métricas (8089)
+prometheus ..> notificaciones : métricas (8089)
+prometheus ..> rabbit : métricas (15692)
+donaciones ..> zipkin : trazas
+notificaciones ..> zipkin : trazas
+promtail ..> donaciones : lee la salida estándar\n(socket de Docker)
+promtail ..> notificaciones
+autoheal ..> donaciones : reinicia si está unhealthy
+autoheal ..> notificaciones
+autoheal ..> postgres
+autoheal ..> rabbit
+
+legend bottom left
+  **Reinicio de Donaciones.** Si el proceso muere, lo levanta Docker (restart). Si sigue vivo pero no responde,
+  el healthcheck lo marca unhealthy y lo reinicia autoheal. Liveness no mira la base, porque reiniciar Donaciones
+  no levantaría PostgreSQL; readiness sí la mira.
+  PostgreSQL y RabbitMQ también se reinician (restart + autoheal): si se cae la base, Donaciones no se reinicia,
+  avisa que no puede atender (readiness y pedidos con 503) y vuelve solo cuando la base vuelve.
+  **Violeta**, puerto 8089 y políticas de reinicio: solo al sumar docker-compose.observabilidad.yml.
+  **Línea punteada** del front: el servicio se consulta, pero sin detalle en este diagrama.
+end legend
+
+@enduml

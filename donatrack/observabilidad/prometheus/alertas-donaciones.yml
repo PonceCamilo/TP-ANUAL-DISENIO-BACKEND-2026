@@ -1,0 +1,89 @@
+# Entrega 7 · Alertas del Servicio de Donaciones. Se ven en http://localhost:9090/alerts
+groups:
+  - name: servicio-donaciones
+    rules:
+      - alert: DonacionesCaido
+        expr: up{job="servicio-donaciones"} == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "El servicio de donaciones no responde"
+
+      - alert: DonacionesReiniciado
+        expr: changes(process_start_time_seconds{job="servicio-donaciones"}[15m]) > 0
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El servicio de donaciones se reinició en los últimos 15 minutos"
+
+      - alert: DonacionesSinBase
+        # Las métricas que se leen de la base valen NaN cuando la consulta falla, y NaN es
+        # lo único distinto de sí mismo.
+        expr: count(donatrack_donaciones != donatrack_donaciones) > 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "Donaciones no puede leer su base de datos"
+
+      - alert: AvisosDemorados
+        expr: max by (destino) (donatrack_salida_espera_seconds) > 300
+        for: 1m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Hay avisos a {{ $labels.destino }} esperando hace más de 5 minutos"
+          detalle: "El servicio de destino está caído o rechaza los avisos. Se siguen reintentando."
+
+      - alert: AvisosPerdidos
+        expr: sum by (destino) (donatrack_salida_mensajes{estado="FALLIDO"}) > 0
+        labels: { severidad: alta }
+        annotations:
+          resumen: "{{ $value }} avisos a {{ $labels.destino }} agotaron los reintentos"
+          detalle: "Quedan en la tabla mensaje_saliente con su último error, para revisar a mano."
+
+      - alert: ProcesoNocturnoFallido
+        # La serie de errores recién aparece con la primera falla, así que increase() no la
+        # ve: se compara contra el valor de hace una hora, que puede no existir.
+        expr: |
+          (sum by (code_function) (tasks_scheduled_execution_seconds_count{job="servicio-donaciones", error!="none"}) - sum by (code_function) (tasks_scheduled_execution_seconds_count{job="servicio-donaciones", error!="none"} offset 1h)) > 0
+          or (sum by (code_function) (tasks_scheduled_execution_seconds_count{job="servicio-donaciones", error!="none"}) unless sum by (code_function) (tasks_scheduled_execution_seconds_count{job="servicio-donaciones", error!="none"} offset 1h))
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Falló la tarea programada {{ $labels.code_function }}"
+
+      - alert: ErroresDeDonaciones
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="servicio-donaciones", status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="servicio-donaciones"}[5m])) > 0.05
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Más del 5% de las respuestas de donaciones son errores 5xx"
+
+      - alert: LatenciaDeDonacionesAlta
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="servicio-donaciones"}[5m]))) > 2
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El 5% de los pedidos a donaciones tarda más de 2 segundos"
+
+      - alert: LimiteDeDonacionesRechazando
+        expr: sum by (politica) (rate(donatrack_limite_rechazadas_total[5m])) > 1
+        for: 2m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El límite {{ $labels.politica }} rechaza más de 1 pedido por segundo"
+
+      - alert: ConexionesDeDonacionesAgotadas
+        expr: max(hikaricp_connections_pending{job="servicio-donaciones"}) > 0
+        for: 2m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Hay pedidos esperando una conexión a la base de donaciones"
+
+      - alert: MemoriaDeDonacionesAlta
+        expr: |
+          sum(jvm_memory_used_bytes{job="servicio-donaciones", area="heap"})
+            / sum(jvm_memory_max_bytes{job="servicio-donaciones", area="heap"}) > 0.9
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "La memoria heap de donaciones supera el 90%"

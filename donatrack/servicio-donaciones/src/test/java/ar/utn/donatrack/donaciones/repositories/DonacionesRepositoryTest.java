@@ -380,6 +380,31 @@ class DonacionesRepositoryTest {
         }
 
         @Test
+        @DisplayName("Volver al depósito descuenta la recepción y la donación deja de figurar asignada a la entidad")
+        void volverAlDepositoDescuenta() {
+            Donacion donacion = guardadaEnDeposito();
+            asignar(donacion, comedor, hoy);
+
+            Donacion actual = repositorio.buscarPorId(donacion.getId()).orElseThrow();
+            actual.cambiarEstado("LISTA_PARA_ENTREGAR", "despachar", null);
+            actual.cambiarEstado("EN_TRASLADO", "inicio de ruta", null);
+            actual.cambiarEstado("ENTREGA_FALLIDA", "entrega fallida", "nadie en el domicilio");
+            actual.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+            repositorio.guardar(actual);
+            jpa.flush();
+            em.clear();
+
+            assertThat(recibidas(comedor)).isZero();
+            assertThat(repositorio.existenAsignadasA(comedor)).isFalse();
+            Donacion leida = repositorio.buscarPorId(donacion.getId()).orElseThrow();
+            assertThat(leida.getIdEntidadBeneficiaria()).isNull();
+            assertThat(leida.getFechaAsignacion()).isNull();
+            // La reconciliación nocturna llega al mismo número.
+            recepciones.reconciliar();
+            assertThat(recibidas(comedor)).isZero();
+        }
+
+        @Test
         @DisplayName("Una donación dada de baja no se borra pero desaparece de las consultas y de la reconciliación")
         void bajaLogica() {
             Donacion donacion = guardadaEnDeposito();

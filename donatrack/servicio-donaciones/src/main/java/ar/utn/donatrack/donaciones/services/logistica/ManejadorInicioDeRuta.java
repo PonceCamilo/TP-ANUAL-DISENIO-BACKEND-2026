@@ -31,6 +31,13 @@ import java.util.stream.Collectors;
  * Cada aviso es una transacción y es idempotente: un aviso repetido responde
  * bien sin cambiar nada ni volver a notificar.
  * Si una donación de la ruta no puede pasar, no pasa ninguna.
+ *
+ * Un id que Donaciones no conoce se ignora y queda en el log (Entrega 7): no es
+ * una donación de este servicio, así que no hay nada que pasar a EN_TRASLADO.
+ * Antes rechazaba el aviso entero con 404, y una sola donación ajena en la ruta
+ * (por ejemplo, un dato de ejemplo de Logística) dejaba a todas las demás en
+ * LISTA_PARA_ENTREGAR para siempre, porque el aviso no se repite. Si no se
+ * conoce ninguna, sigue siendo un 404.
  */
 @Slf4j
 @Transactional
@@ -45,7 +52,7 @@ public class ManejadorInicioDeRuta {
     public void procesar(InicioRutaCallbackDTO dto) {
         log.info("[LOGISTICA] Inicio de ruta {}. Donaciones involucradas: {}", dto.idRuta(), dto.idsDonaciones().size());
 
-        List<Donacion> deLaRuta = obtenerTodasOFallar(dto.idsDonaciones());
+        List<Donacion> deLaRuta = obtenerLasConocidas(dto.idRuta(), dto.idsDonaciones());
         ParticipantesDeDonaciones.Lote lote = participantes.de(deLaRuta);
 
         for (Donacion donacion : deLaRuta) {
@@ -60,18 +67,30 @@ public class ManejadorInicioDeRuta {
         }
     }
 
-    /** Las donaciones de la ruta, en el orden del aviso y sin repetir; 404 si falta alguna. */
-    private List<Donacion> obtenerTodasOFallar(List<UUID> ids) {
+    /**
+     * Las donaciones de la ruta que Donaciones conoce, en el orden del aviso y sin
+     * repetir. Las desconocidas se anotan en el log; 404 si no se conoce ninguna.
+     */
+    private List<Donacion> obtenerLasConocidas(UUID idRuta, List<UUID> ids) {
         Set<UUID> pedidas = new LinkedHashSet<>(ids);
         Map<UUID, Donacion> encontradas = donaciones.obtenerPorIds(pedidas).stream()
                 .collect(Collectors.toMap(Donacion::getId, Function.identity()));
         List<Donacion> resultado = new ArrayList<>();
+        List<UUID> desconocidas = new ArrayList<>();
         for (UUID id : pedidas) {
             Donacion donacion = encontradas.get(id);
             if (donacion == null) {
-                throw new DonacionNoEncontradaException(id);
+                desconocidas.add(id);
+            } else {
+                resultado.add(donacion);
             }
-            resultado.add(donacion);
+        }
+        if (resultado.isEmpty()) {
+            throw new DonacionNoEncontradaException(desconocidas.getFirst());
+        }
+        if (!desconocidas.isEmpty()) {
+            log.warn("[LOGISTICA] La ruta {} trae donaciones que Donaciones no conoce y se ignoran: {}",
+                    idRuta, desconocidas);
         }
         return resultado;
     }

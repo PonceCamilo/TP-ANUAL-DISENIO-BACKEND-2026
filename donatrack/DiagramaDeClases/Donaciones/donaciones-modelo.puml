@@ -39,7 +39,7 @@ skinparam package {
     FontColor #444444
 }
 
-' Modelo de dominio de servicio-donaciones (paquete ar.utn.donatrack.donaciones.models).
+' Modelo de dominio de servicio-donaciones (paquete ar.utn.donatrack.donaciones.models), Entregas 5 a 7.
 ' No se dibujan getters/setters/builders generados por Lombok.
 ' {transient}: atributo @Transient (no se persiste). <<embeddable>>: @Embeddable.
 ' <<valor>>: objeto de valor que no se persiste aparte (record o snapshot).
@@ -317,7 +317,10 @@ package donacion {
         protected fechaAsignacion: LocalDate
         protected proveedorLogistica: ProveedorLogistica
         protected idSeguimientoLogistica: String
+        protected idRutaLogistica: UUID
         protected fechaBaja: LocalDateTime
+        protected fechaEntrega: LocalDateTime
+        protected fotosEntrega: List<String>
         private asignacionGuardada: Asignacion {transient}
 
         public getEstado(): EstadoDonacionBase
@@ -328,7 +331,12 @@ package donacion {
         public cambioLaAsignacion(): boolean
         public despacharA(proveedor: ProveedorLogistica, idSeguimiento: String): void
         public iniciarTraslado(justificacion: String): boolean
+        public registrarRuta(idRuta: UUID): void
         public registrarEntrega(fechaEntrega: LocalDateTime, justificacion: String): boolean
+        public registrarFotosDeEntrega(urls: List<String>): void
+        public fotoParaMostrar(): Optional<String>
+        public resumen(): String
+        public dividir(cantidades: Map<UUID, Integer>): Donacion
         public registrarEntregaFallida(justificacion: String): boolean
         public darDeBaja(): void
         public agregarBien(bien: Bien): void
@@ -337,6 +345,7 @@ package donacion {
         public exigirSinBienesVencidosAl(fecha: LocalDate): void
         public estaEnEstado(nombreEstado: String): boolean
         public cantidadTotal(): int
+        private olvidarAsignacionYEnvio(): void
         +marcarAsignacionGuardada(): void «@PostLoad, @PostPersist, @PostUpdate»
     }
 
@@ -352,6 +361,15 @@ package donacion {
         ..
         A ASIGNACION_REALIZADA solo se llega con
         asignarA (el cambio manual la rechaza).
+        ..
+        Al volver a EN_DEPOSITO (desde una entrega
+        fallida) olvida entidad, fecha de asignación,
+        proveedor, seguimiento y ruta: se replanifica
+        desde cero. Pedir EN_DEPOSITO a mano cuando
+        ya está en depósito no cambia nada.
+        ..
+        dividir (Entrega 6) separa parte de los bienes
+        en una donación nueva, solo en depósito.
     end note
 
     NotaDonacion .. Donacion
@@ -598,6 +616,7 @@ package entidad {
             protected fechaRegistro: LocalDate
             protected cantidadObjetivo: int
             protected cantidadRecibida: int
+            protected unidad: String
 
             {abstract} public tipo(): TipoNecesidad
             public actualizarDatos(nombre, descripcion, cantidadObjetivo, subcategoria): void

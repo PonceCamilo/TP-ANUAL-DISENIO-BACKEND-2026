@@ -6,6 +6,13 @@ global:
 rule_files:
   - /etc/prometheus/alertas.yml
   - /etc/prometheus/alertas-incentivos.yml
+  - /etc/prometheus/alertas-donaciones.yml
+
+# Las alertas activas van a Alertmanager, que avisa por mail las críticas y altas.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
 
 scrape_configs:
   - job_name: servicio-notificaciones
@@ -14,6 +21,14 @@ scrape_configs:
       - targets: ["servicio-notificaciones:8089"]
         labels:
           servicio: notificaciones
+
+  # Servicio de Donaciones
+  - job_name: servicio-donaciones
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-donaciones:8089"]
+        labels:
+          servicio: donaciones
 
   - job_name: rabbitmq
     metrics_path: /metrics/detailed
@@ -32,3 +47,9 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  # Alertmanager
+  # (si se cae, las alertas se siguen viendo en Prometheus pero no se avisan).
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]

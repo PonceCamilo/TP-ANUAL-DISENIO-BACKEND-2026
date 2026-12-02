@@ -212,13 +212,30 @@ class ManejadoresLogisticaTest {
         }
 
         @Test
-        @DisplayName("Lanza 404 si alguna donación del evento no existe")
+        @DisplayName("Lanza 404 si ninguna donación del evento existe")
         void donacionInexistente() {
             UUID idInexistente = UUID.randomUUID();
             when(donacionesRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of());
 
             assertThatThrownBy(() -> inicioDeRuta.procesar(evento(idInexistente)))
                     .isInstanceOf(DonacionNoEncontradaException.class);
+        }
+
+        @Test
+        @DisplayName("Una donación que Donaciones no conoce se ignora: las demás de la ruta pasan igual")
+        void ignoraLasDesconocidas() {
+            // Entrega 7: un dato de ejemplo de Logística en la ruta dejaba a todas las
+            // demás en LISTA_PARA_ENTREGAR, porque el aviso no se repite.
+            prepararParaInicioDeRuta();
+            UUID ajena = UUID.randomUUID();
+            when(donacionesRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of(donacion));
+            when(entidadesRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of(entidad));
+            when(donanteRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of(donanteConEmail(EMAIL_DONANTE)));
+
+            inicioDeRuta.procesar(evento(ajena, donacion.getId()));
+
+            assertThat(donacion.estaEnEstado("EN_TRASLADO")).isTrue();
+            verify(donacionesRepositorio).guardar(donacion);
         }
 
         @Test

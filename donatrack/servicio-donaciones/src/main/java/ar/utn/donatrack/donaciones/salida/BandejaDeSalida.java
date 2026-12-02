@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * El contenido se guarda en JSON con el ObjectMapper de Spring, así llega al
  * destino igual que si se hubiera mandado en el momento (las fechas, en ISO-8601).
+ * Junto con él se guarda la traza del pedido en curso, para que el envío la siga
+ * (Entrega 7, TrazaDeSalida).
  */
 @Component
 @RequiredArgsConstructor
@@ -22,10 +24,12 @@ public class BandejaDeSalida {
 
     private final MensajeSalienteJpaRepository mensajes;
     private final ObjectMapper json;
+    private final TrazaDeSalida traza;
 
     @Transactional
     public void encolar(String destino, Object contenido) {
-        mensajes.save(MensajeSaliente.nuevo(destino, aJson(destino, contenido), FechaHoraArgentina.ahora()));
+        mensajes.save(MensajeSaliente.nuevo(destino, aJson(destino, contenido), FechaHoraArgentina.ahora(),
+                traza.actual()));
     }
 
     private String aJson(String destino, Object contenido) {

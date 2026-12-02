@@ -42,7 +42,8 @@ skinparam package {
     FontColor #444444
 }
 
-' Capa de servicios de servicio-donaciones y sus colaboradores (paquete ar.utn.donatrack.donaciones).
+' Capa de servicios de servicio-donaciones y sus colaboradores (paquete ar.utn.donatrack.donaciones), Entregas 5 a 7.
+' Entrega 7: paquetes observabilidad, limite y seguridad; traza en la bandeja de salida (TrazaDeSalida).
 ' Las clases del modelo y los DTOs aparecen solo como tipos (ver donaciones-modelo.puml).
 ' No se dibujan los controllers, los DTOs (salvo PaginaResponseDTO), las excepciones ni OpenApiConfig.
 ' --> asociación (atributo), ..> dependencia, ..|> realización, --|> herencia, +-- clase anidada.
@@ -67,6 +68,7 @@ package services {
         private entidadesValidator: EntidadesBeneficiariasValidator
 
         public cambiarEstado(id: UUID, dto: CambioEstadoRequestDTO): void
+        public dividir(id: UUID, dto: DivisionRequestDTO): DonacionResponseDTO
         public modificarBien(id: UUID, idBien: UUID, dto: BienRequestDTO): DonacionResponseDTO
         public modificarUnicoBien(id: UUID, dto: BienRequestDTO): void
         public asignar(idDonacion: UUID, dto: AsignacionRequestDTO): void
@@ -291,6 +293,7 @@ package services.logistica {
         private notificador: Notificador
 
         public procesar(dto: InicioRutaCallbackDTO): void
+        private obtenerLasConocidas(idRuta: UUID, ids: List<UUID>): List<Donacion>
     }
 
     class ManejadorEntregaExitosa <<@Transactional>> {
@@ -309,6 +312,13 @@ package services.logistica {
         private notificador: Notificador
 
         public procesar(dto: EntregaFallidaCallbackDTO): void
+    }
+
+    class ManejadorRegresoADeposito <<@Transactional>> {
+        private donaciones: RepositorioDonaciones
+        private validador: DonacionesValidator
+
+        public procesar(dto: RegresoDepositoCallbackDTO): void
     }
 
     class ParticipantesDeDonaciones {
@@ -330,6 +340,11 @@ package services.logistica {
         idempotentes: uno repetido responde 200 y no
         cambia el estado ni avisa de nuevo. Donantes y
         entidades de un lote se leen en dos consultas.
+        ..
+        Inicio de ruta (Entrega 7): los ids que Donaciones
+        no conoce se ignoran y quedan en el log; 404 solo
+        si no conoce ninguno. Regreso al depósito (Entrega 6):
+        ENTREGA_FALLIDA → EN_DEPOSITO, sin entidad ni ruta.
     end note
 }
 
@@ -406,8 +421,29 @@ package salida {
     class BandejaDeSalida {
         private mensajes: MensajeSalienteJpaRepository
         private json: ObjectMapper
+        private traza: TrazaDeSalida
 
         public encolar(destino: String, contenido: Object): void
+    }
+
+    class TrazaDeSalida {
+        private tracer: Tracer
+
+        public actual(): String
+        public enviarDentroDe(traceparent: String, destino: String, envio: Envio): void
+    }
+
+    class MetricasDeSalida <<MeterBinder>> {
+        private resumen: LecturaPeriodica<List<ResumenDeSalida>>
+
+        public bindTo(registro: MeterRegistry): void
+    }
+
+    class ResumenDeSalida <<record>> {
+        destino: String
+        estado: EstadoMensaje
+        cantidad: long
+        masViejo: LocalDateTime
     }
 
     class MensajeSaliente <<entidad>> {
@@ -420,8 +456,9 @@ package salida {
         private proximoIntento: LocalDateTime
         private enviado: LocalDateTime
         private ultimoError: String
+        private traceparent: String
 
-        {static} public nuevo(destino: String, payload: String, ahora: LocalDateTime): MensajeSaliente
+        {static} public nuevo(destino: String, payload: String, ahora: LocalDateTime, traceparent: String): MensajeSaliente
         public marcarEnviado(ahora: LocalDateTime): void
         public registrarFalla(error: String, ahora: LocalDateTime, maxIntentos: int): void
     }
@@ -436,6 +473,7 @@ package salida {
         {static} public NOTIFICACION: String
         {static} public INCENTIVOS_DONACION_REGISTRADA: String
         {static} public INCENTIVOS_DONACION_EXITOSA: String
+        {static} public AUTENTICACION_CUENTAS_IMPORTADAS: String
     }
 
     interface EnviadorDeMensajes {
@@ -448,6 +486,7 @@ package salida {
         private enviadores: Map<String, EnviadorDeMensajes>
         private transaccion: TransactionOperations
         private configuracion: DonacionesProperties.Salida
+        private traza: TrazaDeSalida
 
         public enviarPendientes(tiempoMaximo: Duration): int
         private enviarDestino(destino: String, ahora: LocalDateTime, corte: Instant, tiempoMaximo: Duration): int
@@ -478,7 +517,110 @@ package salida {
         la mitad de su bloqueo: con los timeouts, el envío
         en curso termina antes de que el bloqueo venza y
         dos instancias nunca envían a la vez.
+        ..
+        Entrega 7: cada aviso guarda la traza del pedido
+        que lo originó (traceparent, V7) y el relay lo envía
+        en un tramo hijo de esa traza (TrazaDeSalida).
+        MetricasDeSalida mide pendientes, fallidos y la
+        espera del más viejo por destino.
     end note
+}
+
+package observabilidad {
+
+    class MetricasDeDonaciones <<MeterBinder>> {
+        private porEstado: LecturaPeriodica<Map<String, Long>>
+
+        public bindTo(registro: MeterRegistry): void
+    }
+
+    class "LecturaPeriodica<T>" as LecturaPeriodica {
+        private consulta: Supplier<T>
+        private valor: T
+
+        public valor(): Optional<T>
+        private leer(): void
+    }
+
+    class ObservacionesConfig {
+        public sinRuido(): ObservationPredicate
+    }
+
+    note as NotaObservabilidad
+        Entrega 7. Las métricas que salen de la base
+        se releen en otro hilo, a lo sumo una vez por
+        período: quien las pide recibe el último valor
+        y nunca espera. Si la consulta falla, NaN
+        (alerta DonacionesSinBase). No se traza el
+        ruido: Actuator, cada corrida del relay y los
+        pasos internos de Spring Security.
+    end note
+}
+
+package limite {
+
+    class LimiteDeSolicitudes {
+        private configuracion: DonacionesProperties.Limite
+        private cupos: Map<Politica, Cupos>
+
+        public porIp(): Filter
+        public porCuenta(): Filter
+    }
+
+    class Cupos {
+        {static} ~MAXIMO_DE_CLIENTES: int = 10000
+        private porMinuto: int
+
+        public segundosDeEspera(cliente: String): long
+    }
+
+    enum Politica <<enum>> {
+        IP
+        PUBLICO
+        LECTURA
+        ESCRITURA
+        IMPORTACION
+    }
+
+    note as NotaLimite
+        Entrega 7. Cubeta de fichas por cliente y por
+        minuto. Por IP antes de validar el token (3000);
+        por cuenta después: lectura 300, escritura 60,
+        importación 5; /publico por IP (600). 429 con
+        Retry-After. El estado es de cada instancia.
+    end note
+}
+
+package seguridad {
+
+    class ControlDeAcceso {
+        public exigirDonante(idDonante: UUID): void
+        public exigirVerDonacion(idDonante: UUID, idEntidad: UUID): void
+    }
+
+    class ClaveDeServicioFilter {
+        {static} public ENCABEZADO: String = "X-DonaTrack-Servicio"
+        private clave: byte[]
+
+        protected doFilterInternal(pedido, respuesta, cadena): void
+    }
+
+    note as NotaSeguridad
+        Entrega 6: el JWT de Autenticación lo valida
+        SeguridadConfig (resource server) y ControlDeAcceso
+        que cada persona opere sobre lo suyo (perfilId).
+        Entrega 7: ClaveDeServicioFilter da el rol SERVICIO
+        al broker en /logistica/eventos si trae la clave;
+        sin DONACIONES_CLAVE_EVENTOS la ruta sigue abierta.
+    end note
+}
+
+package integracion.autenticacion {
+
+    class EnviadorAutenticacion {
+        public destinos(): Set<String>
+        public enviar(destino: String, payload: String): void
+    }
 }
 
 package clientes {
@@ -1011,6 +1153,9 @@ package config {
         notificaciones: Notificaciones
         matchmaking: Matchmaking
         salida: Salida
+        seguridad: Seguridad
+        cuentas: Cuentas
+        limite: Limite
     }
 
     note as NotaPropiedades
@@ -1116,6 +1261,7 @@ ManejadorEntregaExitosa --> DonacionesValidator
 ManejadorEntregaFallida --> DonacionesValidator
 ParticipantesDeDonaciones +-- LoteParticipantes
 NotaLogistica .. ParticipantesDeDonaciones
+ManejadorRegresoADeposito --> DonacionesValidator
 
 ' ─────────────── EVENTOS Y AVISOS ───────────────
 
@@ -1136,6 +1282,19 @@ MensajeSaliente --> EstadoMensaje
 RelayProgramado --> RelayDeMensajes
 RelayDeMensajes --> MensajeSalienteJpaRepository
 RelayDeMensajes --> "1..*" EnviadorDeMensajes
+BandejaDeSalida --> TrazaDeSalida
+RelayDeMensajes --> TrazaDeSalida
+MetricasDeSalida --> MensajeSalienteJpaRepository
+MetricasDeSalida --> LecturaPeriodica
+MetricasDeSalida ..> ResumenDeSalida
+EnviadorAutenticacion ..|> EnviadorDeMensajes
+MetricasDeDonaciones --> LecturaPeriodica
+MetricasDeDonaciones ..> RepositorioDonaciones
+NotaObservabilidad .. LecturaPeriodica
+LimiteDeSolicitudes --> "5" Cupos
+LimiteDeSolicitudes ..> Politica
+NotaLimite .. LimiteDeSolicitudes
+NotaSeguridad .. ClaveDeServicioFilter
 NotaSalida .. RelayDeMensajes
 NotaClientes .. NotificacionClient
 
