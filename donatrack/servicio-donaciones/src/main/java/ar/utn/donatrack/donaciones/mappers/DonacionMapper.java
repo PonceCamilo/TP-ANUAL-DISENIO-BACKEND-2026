@@ -5,6 +5,7 @@ import ar.utn.donatrack.donaciones.dtos.request.DonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.response.BienResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.CambioEstadoResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.DonacionResponseDTO;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.CambioEstado;
 import ar.utn.donatrack.donaciones.models.donacion.CargaDonacion;
@@ -28,6 +29,7 @@ public class DonacionMapper {
                 .descripcion(donacion.getDescripcion())
                 .fechaDonacion(donacion.getFechaDonacion())
                 .subcategoria(donacion.getSubcategoria() != null ? donacion.getSubcategoria().getTipo() : null)
+                .categoria(Categoria.de(donacion.getSubcategoria()).name())
                 .estado(donacion.getEstado().nombre())
                 .proveedorLogistica(donacion.getProveedorLogistica())
                 .idSeguimientoLogistica(donacion.getIdSeguimientoLogistica())
@@ -83,6 +85,7 @@ public class DonacionMapper {
                 .id(bien.getId())
                 .tipo(bien.tipo())
                 .subcategoria(bien.getSubcategoria() != null ? bien.getSubcategoria().getTipo() : null)
+                .categoria(Categoria.de(bien.getSubcategoria()).name())
                 .descripcion(bien.getDescripcion())
                 .foto(bien.getFoto())
                 .cantidad(bien.getCantidad())

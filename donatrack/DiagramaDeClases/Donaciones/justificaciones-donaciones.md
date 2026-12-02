@@ -368,6 +368,37 @@ Donaciones no implementa ninguno. El entregable pide "un Web Service utilizando 
 
 ---
 
+## 12. Correcciones: categorías, unidades y filtros
+
+**Problema.** La subcategoría es texto libre. El filtro de donaciones ofrecía cada texto cargado alguna vez ("Arroz", "arroz ", "Alimentos"…), así que no era coherente. Además se podía registrar "5 litros de remeras".
+
+**Decisión.** Hay un catálogo fijo de categorías (enum `Categoria`: ALIMENTOS, BEBIDAS, ROPA, UTILES_ESCOLARES, HIGIENE, JUGUETES, MUEBLES y OTROS). Cada categoría tiene sus subcategorías conocidas (normalizadas como `Subcategoria.tipoNormalizado`) y las unidades que admite:
+
+- alimentos en kg;
+- bebidas y otros líquidos en litros;
+- ropa, juguetes y muebles en unidades;
+- útiles e higiene en unidades o cajas;
+- OTROS acepta todas.
+
+La categoría **se deduce** de la subcategoría: no se guarda y no hace falta migración. Lo que no está en el catálogo cae en OTROS.
+
+- `BienRequestDTO` y `NecesidadRequestDTO` rechazan con 400 una unidad que no va con la categoría (`isUnidadAcordeALaCategoria`). Se aceptan sinónimos: kilo, lts, unidad…
+- `GET /donaciones?categoria=ALIMENTOS&categoria=ROPA` filtra en la base con `tipoNormalizado IN (…)`. OTROS es "ninguna de las conocidas".
+- Las respuestas de donaciones, bienes y necesidades traen `categoria`.
+- `GET /publico/categorias` publica el catálogo con sus unidades, sin token.
+
+**Alternativas.**
+
+- Guardar la categoría en una columna o en una tabla de categorías: pide migración y reclasificar los datos cargados.
+- Elegir en dos niveles (categoría y después subtipo): cambia el matching. Hoy una donación "Arroz" y una necesidad "Alimentos" se cruzan por subcategoría, y con dos niveles habría que cruzarlas por categoría.
+- Seguir con el catálogo de `/publico/subcategorias`: es el problema original.
+
+**Justificación.** Agrupar y filtrar por categoría no toca el modelo ni el algoritmo de matching. La agrupación por categoría con su subtipo es solo de presentación, porque cada respuesta ya trae `categoria`.
+
+**Límite.** El front tiene una copia del catálogo (`Categorias`) para armar los formularios sin pedirlo en cada pantalla. Si quedara vieja, el back igual rechaza con su propio mensaje.
+
+---
+
 ## Anexo: filas para la hoja "Justificaciones diseño tp anual" (pestaña ENTREGA 5)
 
 Mismas columnas que las pestañas anteriores; el ámbito usa los valores de la hoja (Objetos / Arquitectura / Persistencia / Otro).

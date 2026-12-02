@@ -63,7 +63,7 @@ public class DonacionesController {
     @Operation(
             summary = "Listar donaciones (paginado)",
             description = "Devuelve una página de donaciones, de la más nueva a la más vieja, con filtros opcionales "
-                    + "por estado, persona donante, una o más subcategorías, entidad beneficiaria, bienes vencidos y "
+                    + "por estado, persona donante, una o más subcategorías, una o más categorías, entidad beneficiaria, bienes vencidos y "
                     + "rango de fechas de donación (desde/hasta, ambos incluidos). Las páginas empiezan en 1; "
                     + "el tamaño por defecto es " + SolicitudPagina.TAMANIO_POR_DEFECTO
                     + " y el máximo " + SolicitudPagina.TAMANIO_MAXIMO + ".",
@@ -81,6 +81,10 @@ public class DonacionesController {
             @Parameter(description = "Subcategoría de los bienes. Se puede repetir para traer las de varias "
                     + "(subcategoria=Arroz&subcategoria=Fideos secos)", example = "Fideos secos")
             @RequestParam(required = false) List<String> subcategoria,
+            @Parameter(description = "Categoría (ALIMENTOS, BEBIDAS, ROPA, UTILES_ESCOLARES, HIGIENE, JUGUETES, "
+                    + "MUEBLES u OTROS; ver GET /publico/categorias). Se puede repetir para traer las de varias",
+                    example = "ALIMENTOS")
+            @RequestParam(required = false) List<String> categoria,
             @Parameter(description = "ID de la entidad beneficiaria a la que fueron asignadas")
             @RequestParam(required = false) UUID idEntidad,
             @Parameter(description = "true: solo las que tienen algún perecedero ya vencido (para pasarlas a VENCIDA)")
@@ -95,7 +99,7 @@ public class DonacionesController {
             @RequestParam(required = false) Integer size
     ) {
         FiltroDonaciones filtro = new FiltroDonaciones(estado, idDonante, subcategoria, idEntidad,
-                Boolean.TRUE.equals(vencidas), desde, hasta);
+                Boolean.TRUE.equals(vencidas), desde, hasta, FiltroDonaciones.categorias(categoria));
         // Una persona donante ve solo las suyas y una entidad solo las asignadas a ella.
         FiltroDonaciones permitido = acceso.limitarAlUsuario(filtro);
         return ResponseEntity.ok(consultas.obtenerDonaciones(permitido, SolicitudPagina.de(page, size)));

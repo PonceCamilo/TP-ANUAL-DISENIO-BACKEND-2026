@@ -17,6 +17,8 @@ public class DonacionResponseDTO {
     private final String descripcion;
     private final LocalDateTime fechaDonacion;
     private final String subcategoria;
+    /** Categoría deducida de la subcategoría (ver GET /publico/categorias): ALIMENTOS, ROPA, OTROS… */
+    private final String categoria;
     private final String estado;
 
     /** Proveedor de logística que tomó la entrega y su id de seguimiento; null si todavía no se despachó. */

@@ -184,6 +184,18 @@ class PublicoIntegracionTest {
     }
 
     @Test
+    @DisplayName("El catálogo de categorías dice la unidad de cada una, sin token")
+    void categorias() throws Exception {
+        JsonNode categorias = publico("/publico/categorias");
+
+        assertThat(categorias).hasSize(8);
+        JsonNode alimentos = categorias.get(0);
+        assertThat(alimentos.get("codigo").asText()).isEqualTo("ALIMENTOS");
+        assertThat(alimentos.get("unidades").toString()).isEqualTo("[\"kg\"]");
+        assertThat(alimentos.get("subcategorias").toString()).contains("arroz");
+    }
+
+    @Test
     @DisplayName("Un rango invertido es un error de quien llama (400)")
     void rangoInvertido() throws Exception {
         mvc.perform(get("/publico/donaciones-entregadas?desde=2026-11-10&hasta=2026-10-10").with(anonymous()))

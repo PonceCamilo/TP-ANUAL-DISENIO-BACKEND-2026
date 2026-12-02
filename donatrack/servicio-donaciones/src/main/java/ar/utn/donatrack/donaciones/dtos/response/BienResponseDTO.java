@@ -13,6 +13,8 @@ public class BienResponseDTO {
     private final UUID id;
     private final TipoBien tipo;
     private final String subcategoria;
+    /** Categoría deducida de la subcategoría (ver GET /publico/categorias): ALIMENTOS, ROPA, OTROS… */
+    private final String categoria;
     private final String descripcion;
     private final String foto;
     private final int cantidad;

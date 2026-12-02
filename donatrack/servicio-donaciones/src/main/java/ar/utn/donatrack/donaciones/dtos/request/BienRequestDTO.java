@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.dtos.request;
 
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -69,6 +70,20 @@ public class BienRequestDTO {
     @AssertTrue(message = "la fecha de vencimiento ya pasó: no se puede registrar un bien vencido")
     public boolean isVencimientoVigente() {
         return fechaVencimiento == null || !fechaVencimiento.isBefore(FechaHoraArgentina.hoy());
+    }
+
+    /**
+     * La unidad tiene que tener sentido para lo que se dona: los alimentos en kg,
+     * las bebidas y líquidos en litros, la ropa en unidades (ver Categoria). Sin
+     * subcategoría o sin unidad no se evalúa: de eso se ocupan @NotBlank.
+     */
+    @JsonIgnore
+    @AssertTrue(message = "la unidad no corresponde a lo que se dona: los alimentos van en kg, las bebidas y "
+            + "otros líquidos en litros, la ropa, los juguetes y los muebles en unidades, y los útiles y la "
+            + "higiene en unidades o cajas")
+    public boolean isUnidadAcordeALaCategoria() {
+        return subcategoria == null || subcategoria.isBlank() || unidad == null || unidad.isBlank()
+                || Categoria.de(subcategoria).admite(unidad);
     }
 
     /**

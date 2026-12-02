@@ -1,11 +1,14 @@
 package ar.utn.donatrack.donaciones.dtos.request;
 
 import ar.utn.donatrack.donaciones.exceptions.entidadesExceptions.CambioTipoNecesidadException;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.entidad.necesidad.Necesidad;
 import ar.utn.donatrack.donaciones.models.entidad.necesidad.TipoNecesidad;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -48,6 +51,18 @@ public abstract class NecesidadRequestDTO {
     /** Entrega 6: en qué se mide la cantidad (kg, unidades, litros…). Opcional. */
     @jakarta.validation.constraints.Size(max = 30, message = "La unidad tiene hasta 30 caracteres")
     private String unidad;
+
+    /**
+     * Si se indica la unidad, tiene que ir con lo que se necesita: los alimentos en kg,
+     * las bebidas y líquidos en litros, la ropa en unidades (ver Categoria).
+     */
+    @JsonIgnore
+    @AssertTrue(message = "la unidad no corresponde a lo que se necesita: los alimentos van en kg, las bebidas y "
+            + "otros líquidos en litros, la ropa, los juguetes y los muebles en unidades, y los útiles y la "
+            + "higiene en unidades o cajas")
+    public boolean isUnidadAcordeALaCategoria() {
+        return unidad == null || unidad.isBlank() || Categoria.de(subcategoria).admite(unidad);
+    }
 
     public abstract TipoNecesidad tipo();
 

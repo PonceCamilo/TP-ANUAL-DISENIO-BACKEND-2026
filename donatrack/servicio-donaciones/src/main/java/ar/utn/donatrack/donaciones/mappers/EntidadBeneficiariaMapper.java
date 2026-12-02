@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.mappers;
 
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.dtos.request.*;
 import ar.utn.donatrack.donaciones.dtos.response.*;
@@ -88,6 +89,7 @@ public class EntidadBeneficiariaMapper {
                     .nombre(extra.getNombre())
                     .descripcion(extra.getDescripcion())
                     .subcategoria(textoDe(extra.getSubcategoria()))
+                    .categoria(Categoria.de(extra.getSubcategoria()).name())
                     .cantidadObjetivo(extra.getCantidadObjetivo())
                     .unidad(extra.getUnidad())
                     .cantidadRecibida(extra.cantidadRecibidaAl(hoy))
@@ -100,6 +102,7 @@ public class EntidadBeneficiariaMapper {
                     .nombre(recu.getNombre())
                     .descripcion(recu.getDescripcion())
                     .subcategoria(textoDe(recu.getSubcategoria()))
+                    .categoria(Categoria.de(recu.getSubcategoria()).name())
                     .cantidadObjetivo(recu.getCantidadObjetivo())
                     .unidad(recu.getUnidad())
                     .cantidadRecibida(recu.cantidadRecibidaAl(hoy))

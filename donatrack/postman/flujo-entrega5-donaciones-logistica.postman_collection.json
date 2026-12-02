@@ -425,7 +425,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"D1: se entrega al primer intento\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"https://ejemplo.com/foto.png\",\n      \"cantidad\": 10,\n      \"unidad\": \"paquete\",\n      \"esNuevo\": true\n    }\n  ]\n}",
+              "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"D1: se entrega al primer intento\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"https://ejemplo.com/foto.png\",\n      \"cantidad\": 10,\n      \"unidad\": \"kg\",\n      \"esNuevo\": true\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"

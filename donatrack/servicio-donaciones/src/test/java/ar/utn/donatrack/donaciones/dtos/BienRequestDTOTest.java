@@ -42,6 +42,24 @@ class BienRequestDTOTest {
     }
 
     @Test
+    @DisplayName("la unidad tiene que ir con lo que se dona: arroz en kg sí, en litros no")
+    void unidadAcordeALaCategoria() {
+        BienRequestDTO arroz = bien(null, true, null);
+        assertThat(validador.validate(arroz)).isEmpty();
+
+        arroz.setUnidad("litros");
+        assertThat(validador.validate(arroz))
+                .anyMatch(v -> v.getPropertyPath().toString().equals("unidadAcordeALaCategoria"));
+
+        BienRequestDTO remeras = bien(null, true, null);
+        remeras.setSubcategoria("Remeras");
+        remeras.setUnidad("litros");
+        assertThat(validador.validate(remeras)).isNotEmpty();
+        remeras.setUnidad("unidad");
+        assertThat(validador.validate(remeras)).isEmpty();
+    }
+
+    @Test
     @DisplayName("un perecedero ya vencido no se registra; vencer hoy sí se permite")
     void vencimientoPasado() {
         LocalDate hoy = ar.utn.donatrack.donaciones.util.FechaHoraArgentina.hoy();

@@ -1462,7 +1462,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"Donacion demo integrada\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"https://ejemplo.com/fideos.png\",\n      \"cantidad\": 1,\n      \"unidad\": \"paquete\",\n      \"esNuevo\": true\n    }\n  ]\n}",
+                  "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"Donacion demo integrada\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"https://ejemplo.com/fideos.png\",\n      \"cantidad\": 1,\n      \"unidad\": \"kg\",\n      \"esNuevo\": true\n    }\n  ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1720,7 +1720,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"subcategoria\": \"Alimentos\",\n  \"descripcion\": \"Arroz actualizado\",\n  \"foto\": \"https://ejemplo.com/arroz.png\",\n  \"cantidad\": 2,\n  \"unidad\": \"paquete\",\n  \"esNuevo\": true\n}",
+                  "raw": "{\n  \"subcategoria\": \"Alimentos\",\n  \"descripcion\": \"Arroz actualizado\",\n  \"foto\": \"https://ejemplo.com/arroz.png\",\n  \"cantidad\": 2,\n  \"unidad\": \"kg\",\n  \"esNuevo\": true\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -2734,6 +2734,43 @@
                   "path": [
                     "publico",
                     "subcategorias"
+                  ]
+                },
+                "auth": {
+                  "type": "noauth"
+                }
+              }
+            },
+            {
+              "name": "Categorías (con la unidad de cada una)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Las 8 categorías, alimentos en kg\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "    const categorias = pm.response.json();",
+                      "    pm.expect(categorias).to.have.lengthOf(8);",
+                      "    pm.expect(categorias[0].codigo).to.eql(\"ALIMENTOS\");",
+                      "    pm.expect(categorias[0].unidades).to.eql([\"kg\"]);",
+                      "});"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrlDonaciones}}/publico/categorias",
+                  "host": [
+                    "{{baseUrlDonaciones}}"
+                  ],
+                  "path": [
+                    "publico",
+                    "categorias"
                   ]
                 },
                 "auth": {

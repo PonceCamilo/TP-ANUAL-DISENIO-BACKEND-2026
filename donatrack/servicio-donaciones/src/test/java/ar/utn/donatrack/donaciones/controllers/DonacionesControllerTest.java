@@ -228,6 +228,29 @@ class DonacionesControllerTest {
         }
 
         @Test
+        @DisplayName("Filtra por categoría, por código o por nombre, repitiendo el parámetro")
+        void porCategoria() throws Exception {
+            when(consultas.obtenerDonaciones(any(), any())).thenReturn(pagina(List.of()));
+
+            mockMvc.perform(get("/donaciones").param("categoria", "ALIMENTOS").param("categoria", "ropa y abrigo"))
+                    .andExpect(status().isOk());
+
+            verify(consultas).obtenerDonaciones(
+                    new FiltroDonaciones(null, null, null, null, false, null, null,
+                            List.of(ar.utn.donatrack.donaciones.models.categoria.Categoria.ALIMENTOS,
+                                    ar.utn.donatrack.donaciones.models.categoria.Categoria.ROPA)),
+                    new SolicitudPagina(0, 20));
+        }
+
+        @Test
+        @DisplayName("Una categoría que no existe es 400 y dice cuáles hay")
+        void categoriaDesconocida() throws Exception {
+            mockMvc.perform(get("/donaciones").param("categoria", "electronica"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("ALIMENTOS")));
+        }
+
+        @Test
         @DisplayName("Devuelve 400 si pide la página 0: las páginas empiezan en 1")
         void paginaCero() throws Exception {
             mockMvc.perform(get("/donaciones").param("page", "0"))

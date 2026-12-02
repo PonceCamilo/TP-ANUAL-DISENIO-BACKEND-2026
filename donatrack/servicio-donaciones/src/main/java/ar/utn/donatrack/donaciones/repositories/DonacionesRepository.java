@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.repositories;
 
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.ListJoin;
@@ -10,6 +11,7 @@ import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioDonaciones;
 import ar.utn.donatrack.donaciones.util.FiltroDonaciones;
 import ar.utn.donatrack.donaciones.models.asignacion.RecepcionDiariaEntidad;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
 import ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion;
@@ -148,6 +150,7 @@ public class DonacionesRepository implements RepositorioDonaciones {
                 igual("idDonante", filtro.idDonante()),
                 igual("idEntidadBeneficiaria", filtro.idEntidad()),
                 deSubcategorias(filtro.subcategorias()),
+                deCategorias(filtro.categorias()),
                 filtro.soloConBienesVencidos() ? conBienesVencidosAl(FechaHoraArgentina.hoy()) : null,
                 hechaDesde(filtro.desde()),
                 hechaHasta(filtro.hasta()));
@@ -184,6 +187,26 @@ public class DonacionesRepository implements RepositorioDonaciones {
                 .distinct()
                 .toList();
         return (raiz, consulta, cb) -> raiz.get("subcategoria").get("tipoNormalizado").in(normalizadas);
+    }
+
+    /**
+     * La categoría no se guarda: se deduce de la subcategoría (ver Categoria). Cada
+     * categoría es la lista de sus subcategorías conocidas, y OTROS es todo lo que no
+     * está en ninguna lista. Con varias, trae las de cualquiera de ellas.
+     */
+    private static Specification<Donacion> deCategorias(List<Categoria> categorias) {
+        if (categorias.isEmpty()) {
+            return null;
+        }
+        return (raiz, consulta, cb) -> {
+            var columna = raiz.get("subcategoria").<String>get("tipoNormalizado");
+            Predicate[] alguna = categorias.stream()
+                    .map(categoria -> categoria == Categoria.OTROS
+                            ? cb.or(cb.isNull(columna), cb.not(columna.in(Categoria.subcategoriasConocidas())))
+                            : columna.in(categoria.getSubcategorias()))
+                    .toArray(Predicate[]::new);
+            return cb.or(alguna);
+        };
     }
 
     /** Donaciones con algún bien perecedero vencido a la fecha. */

@@ -3,6 +3,7 @@ package ar.utn.donatrack.donaciones.repositories;
 import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienPerecible;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.util.FiltroDonaciones;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
@@ -614,6 +615,25 @@ class DonacionesRepositoryTest {
                     new FiltroDonaciones(null, null, List.of("arroz", "ROPA"), null, false, null, null), primeraPagina);
 
             assertThat(ids(pagina)).containsExactly(ropa.getId(), arroz.getId());
+        }
+
+        @Test
+        @DisplayName("Filtra por categoría: reúne sus subcategorías, y OTROS trae las que no son de ninguna")
+        void porCategoria() {
+            Donacion arroz = donacion(ana, "Arroz", octubre);
+            Donacion alimentos = donacion(ana, "Alimentos", octubre.plusHours(1));
+            Donacion abrigo = donacion(ana, "Abrigo", octubre.plusHours(2));
+            Donacion pesca = donacion(ana, "Equipo de pesca", octubre.plusHours(3));
+            persistirYLimpiar(List.of(arroz, alimentos, abrigo, pesca));
+
+            assertThat(ids(repositorio.buscar(conCategorias(Categoria.ALIMENTOS), primeraPagina)))
+                    .containsExactly(alimentos.getId(), arroz.getId());
+            assertThat(ids(repositorio.buscar(conCategorias(Categoria.ROPA, Categoria.OTROS), primeraPagina)))
+                    .containsExactly(pesca.getId(), abrigo.getId());
+        }
+
+        private FiltroDonaciones conCategorias(Categoria... categorias) {
+            return new FiltroDonaciones(null, null, null, null, false, null, null, List.of(categorias));
         }
     }
 }

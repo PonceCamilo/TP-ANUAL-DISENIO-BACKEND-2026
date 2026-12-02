@@ -20,6 +20,8 @@ public abstract class NecesidadResponseDTO {
     private final String nombre;
     private final String descripcion;
     private final String subcategoria;
+    /** Categoría deducida de la subcategoría (ver GET /publico/categorias): ALIMENTOS, ROPA, OTROS… */
+    private final String categoria;
     private final int cantidadObjetivo;
     private final String unidad;
     private final int cantidadRecibida;

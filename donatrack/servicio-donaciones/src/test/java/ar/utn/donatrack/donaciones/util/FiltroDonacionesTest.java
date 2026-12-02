@@ -66,6 +66,19 @@ class FiltroDonacionesTest {
     }
 
     @Test
+    @DisplayName("Las categorías llegan por código o nombre; las repetidas y en blanco se descartan")
+    void categorias() {
+        assertThat(FiltroDonaciones.categorias(java.util.Arrays.asList(" alimentos ", "ALIMENTOS", "", null, "Muebles")))
+                .containsExactly(ar.utn.donatrack.donaciones.models.categoria.Categoria.ALIMENTOS,
+                        ar.utn.donatrack.donaciones.models.categoria.Categoria.ALIMENTOS,
+                        ar.utn.donatrack.donaciones.models.categoria.Categoria.MUEBLES);
+        assertThat(new FiltroDonaciones(null, null, null, null, false, null, null,
+                FiltroDonaciones.categorias(List.of("alimentos", "ALIMENTOS"))).categorias()).hasSize(1);
+        assertThatThrownBy(() -> FiltroDonaciones.categorias(List.of("electronica")))
+                .isInstanceOf(ar.utn.donatrack.donaciones.exceptions.comunes.CategoriaDesconocidaException.class);
+    }
+
+    @Test
     @DisplayName("Rechaza un rango con 'desde' posterior a 'hasta'")
     void rangoInvertido() {
         assertThatThrownBy(() -> new FiltroDonaciones(null, null, null, null, false,
