@@ -148,4 +148,18 @@ class DonatrackLogisticaAdapterTest {
         assertThat(adapter.disponible()).isTrue();
         assertThat(adapter.disponible()).isFalse();
     }
+
+    @Test
+    @DisplayName("Entrega 7: con health-url consulta el readiness del puerto interno de Logística")
+    void healthCheckEnElPuertoInterno() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer otro = MockRestServiceServer.bindTo(builder).build();
+        DonatrackLogisticaAdapter conPuertoInterno = new DonatrackLogisticaAdapter(builder, BASE, "",
+                "http://logistica:8090/actuator/health/readiness");
+        otro.expect(requestTo("http://logistica:8090/actuator/health/readiness"))
+                .andRespond(withSuccess("{\"status\":\"UP\"}", MediaType.APPLICATION_JSON));
+
+        assertThat(conPuertoInterno.disponible()).isTrue();
+        otro.verify();
+    }
 }

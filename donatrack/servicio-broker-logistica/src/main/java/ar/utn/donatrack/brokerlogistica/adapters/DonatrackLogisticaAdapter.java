@@ -41,12 +41,18 @@ public class DonatrackLogisticaAdapter extends AdapterLogisticaHttp {
         this(builder, baseUrl, "");
     }
 
+    public DonatrackLogisticaAdapter(RestClient.Builder builder, String baseUrl, String clave) {
+        this(builder, baseUrl, clave, null);
+    }
+
+    /** Entrega 7: urlSalud apunta al readiness del puerto interno de Logística (ver AdapterLogisticaHttp). */
     @Autowired
     public DonatrackLogisticaAdapter(
             RestClient.Builder builder,
             @Value("${broker.proveedores.donatrack.url}") String baseUrl,
-            @Value("${broker.seguridad.clave-servicios:}") String clave) {
-        super(builder, baseUrl);
+            @Value("${broker.seguridad.clave-servicios:}") String clave,
+            @Value("${broker.proveedores.donatrack.health-url:}") String urlSalud) {
+        super(builder, baseUrl, urlSalud);
         this.clave = clave == null ? "" : clave;
     }
 

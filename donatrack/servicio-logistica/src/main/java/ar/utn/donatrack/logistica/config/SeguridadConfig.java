@@ -1,10 +1,13 @@
 package ar.utn.donatrack.logistica.config;
 
+import ar.utn.donatrack.logistica.limite.FiltroLimiteSolicitudes;
+import ar.utn.donatrack.logistica.limite.LimitesDeSolicitudes;
 import ar.utn.donatrack.logistica.seguridad.ClaveDeServicioFilter;
 import ar.utn.donatrack.logistica.seguridad.Roles;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
@@ -34,6 +37,7 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -72,6 +76,14 @@ import java.util.Map;
  *
  * Sin sesión ni cookies, así que tampoco CSRF. Los 401 y 403 salen con el mismo
  * formato que el resto de los errores del servicio (GlobalExceptionHandler).
+ *
+ * Entrega 7:
+ * - Rate limiting (FiltroLimiteSolicitudes) en las dos cadenas, después de validar el
+ *   token: así sabe quién es cada usuario aunque todos lleguen desde la IP del front.
+ * - Actuator en su propio puerto (management.server.port, 8090 en Docker): ahí se
+ *   permiten las métricas y la salud sin token, porque ese puerto solo existe dentro
+ *   de la red de Docker (lo leen Prometheus, el healthcheck y el broker). En el puerto
+ *   de la API sigue abierto solo /actuator/health, como antes.
  */
 @Configuration
 @EnableWebSecurity
@@ -96,20 +108,25 @@ public class SeguridadConfig {
     /** Callback del proveedor de ruteo y proveedor simulado: tienen su propia autenticación (o ninguna). */
     @Bean
     @Order(1)
-    public SecurityFilterChain integracionesDeRuteo(HttpSecurity http) throws Exception {
+    public SecurityFilterChain integracionesDeRuteo(HttpSecurity http, ObjectMapper json,
+                                                    ObjectProvider<LimitesDeSolicitudes> limites) throws Exception {
         http.securityMatcher(PLANIFICACIONES + "/callback", "/ruteo/**")
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(sesion -> sesion.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(reglas -> reglas.anyRequest().permitAll());
+        agregarLimite(http, json, limites);
         return http.build();
     }
 
     @Bean
     @Order(2)
     public SecurityFilterChain cadenaDeSeguridad(HttpSecurity http, ObjectMapper json,
-                                                 @Value("${logistica.seguridad.clave-servicios:}") String claveServicios)
+                                                 @Value("${logistica.seguridad.clave-servicios:}") String claveServicios,
+                                                 ObjectProvider<LimitesDeSolicitudes> limites,
+                                                 @Value("${server.port:8080}") int puertoApi,
+                                                 @Value("${management.server.port:-1}") int puertoGestion)
             throws Exception {
         AuthenticationEntryPoint sinToken = (pedido, respuesta, error) -> {
             respuesta.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
@@ -123,7 +140,7 @@ public class SeguridadConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(sesion -> sesion.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .addFilterBefore(new ClaveDeServicioFilter(claveServicios), BearerTokenAuthenticationFilter.class)
-                .authorizeHttpRequests(SeguridadConfig::permisosPorRuta)
+                .authorizeHttpRequests(reglas -> permisosPorRuta(reglas, puertoDeGestion(puertoApi, puertoGestion)))
                 .oauth2ResourceServer(recurso -> recurso
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(rolesDelToken()))
                         .authenticationEntryPoint(sinToken)
@@ -131,7 +148,31 @@ public class SeguridadConfig {
                 .exceptionHandling(errores -> errores
                         .authenticationEntryPoint(sinToken)
                         .accessDeniedHandler(sinPermiso));
+        agregarLimite(http, json, limites);
         return http.build();
+    }
+
+    /**
+     * Entrega 7: el filtro va después de validar el JWT, para conocer al usuario. Si no
+     * hay LimitesDeSolicitudes (los tests de la capa web que no lo cargan) no se agrega.
+     */
+    private static void agregarLimite(HttpSecurity http, ObjectMapper json,
+                                      ObjectProvider<LimitesDeSolicitudes> limites) {
+        LimitesDeSolicitudes disponibles = limites.getIfAvailable();
+        if (disponibles != null) {
+            http.addFilterAfter(new FiltroLimiteSolicitudes(disponibles, json), BearerTokenAuthenticationFilter.class);
+        }
+    }
+
+    /**
+     * Pedidos a Actuator que llegan por el puerto de gestión. Solo cuando ese puerto es
+     * distinto del de la API: si son el mismo (desarrollo local, Railway), no coincide
+     * con nada y Actuator queda con las reglas de siempre (solo /health sin token).
+     */
+    static RequestMatcher puertoDeGestion(int puertoApi, int puertoGestion) {
+        boolean separado = puertoGestion > 0 && puertoGestion != puertoApi;
+        return pedido -> separado && pedido.getLocalPort() == puertoGestion
+                && pedido.getRequestURI().startsWith("/actuator");
     }
 
     /** Las claves públicas se piden a Autenticación con el primer token: Logística arranca aunque no esté. */
@@ -168,9 +209,12 @@ public class SeguridadConfig {
 
     /** Gana la primera regla que coincide: por eso las rutas más largas van antes. */
     private static void permisosPorRuta(
-            AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry reglas) {
+            AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizationManagerRequestMatcherRegistry reglas,
+            RequestMatcher actuatorInterno) {
         reglas
                 // ── Sin token ───────────────────────────────────────────────────
+                // Entrega 7: métricas y salud en el puerto de gestión (red interna).
+                .requestMatchers(actuatorInterno).permitAll()
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers("/v3/api-docs", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/error").permitAll()
