@@ -1,4 +1,3 @@
-# Entrega 7 · Loki: actualmente almacena los logs de un solo servicio y los expone para que Grafana pueda consultarlos.
 auth_enabled: false
 
 server:

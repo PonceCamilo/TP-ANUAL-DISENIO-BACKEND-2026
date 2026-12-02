@@ -18,6 +18,7 @@ groups:
           detalle: "Cambió la hora de inicio del proceso en los últimos 15 minutos (autorestart o despliegue)."
 
       - alert: FallasDeEnvioAltas
+        # Proporción de envíos FALLIDA sobre el total, solo si hubo envíos (evita dividir por cero).
         expr: |
           (sum(rate(notificaciones_enviadas_total{resultado="fallida"}[5m]))
             / sum(rate(notificaciones_enviadas_total[5m]))) > 0.3

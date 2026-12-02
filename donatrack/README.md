@@ -25,3 +25,11 @@ Cada servicio expone su propia UI de Swagger una vez levantado:
 - Incentivos: http://localhost:8083/swagger-ui/index.html
 - Notificaciones: http://localhost:8084/swagger-ui/index.html
 - Logística: http://localhost:8085/swagger-ui/index.html
+
+## Entrega 7 · Observabilidad y seguridad (servicio de notificaciones)
+Incluye métricas, trazas, logs, monitoreo con autorestart, rate limiting y gRPC.
+La configuración de Prometheus, Grafana, Loki y Zipkin está en `observabilidad/`.
+```bash
+docker compose -f docker-compose.yml -f docker-compose.observabilidad.yml up --build
+# Grafana :3000 · Prometheus :9090 · Zipkin :9411 · gRPC :9094
+```

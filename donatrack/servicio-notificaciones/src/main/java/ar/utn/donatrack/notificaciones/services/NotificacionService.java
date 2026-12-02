@@ -8,8 +8,10 @@ import ar.utn.donatrack.notificaciones.interfaces.services.NotificacionServiceIn
 import ar.utn.donatrack.notificaciones.interfaces.services.NotificadorInterface;
 import ar.utn.donatrack.notificaciones.model.EstadoNotificacion;
 import ar.utn.donatrack.notificaciones.model.Notificacion;
+import ar.utn.donatrack.notificaciones.observabilidad.NotificacionProcesada;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -28,8 +30,19 @@ public class NotificacionService implements NotificacionServiceInterface {
 
     private final NotificacionRepositoryInterface repositorio;
     private final NotificadorFactory notificadorFactory;
+    // Entrega 7: avisa "esta notificación terminó de procesarse" sin conocer quién escucha
+    // (métricas, suscriptores gRPC). Los listeners corren acá mismo y no lanzan excepciones.
+    private final ApplicationEventPublisher eventos;
 
     public void enviar(SolicitudNotificacionDto solicitud) {
+        procesar(solicitud);
+    }
+
+    /**
+     * Igual que enviar() pero devuelve cómo quedó la notificación. Lo usa gRPC, que
+     * responde con el id y el estado; REST y la cola siguen usando enviar().
+     */
+    public Notificacion procesar(SolicitudNotificacionDto solicitud) {
         // La solicitud trae el medio como String; la factory lo traduce al
         // MedioNotificacion concreto para que el dominio siga tipado (Strategy/Factory).
         NotificadorInterface notificador = notificadorFactory.obtenerPara(solicitud.medio());
@@ -47,10 +60,15 @@ public class NotificacionService implements NotificacionServiceInterface {
         repositorio.guardar(notificacion);
 
         // El notificador (Template Method) actualiza el estado a ENVIADA o FALLIDA.
+        long inicio = System.nanoTime();
         notificador.enviar(notificacion);
+        long duracion = System.nanoTime() - inicio;
 
         repositorio.guardar(notificacion);
         log.info("Notificación {} registrada con estado: {}", notificacion.getId(), notificacion.getEstado());
+
+        eventos.publishEvent(NotificacionProcesada.de(notificacion, duracion));
+        return notificacion;
     }
 
     public List<Notificacion> obtenerTodas() {

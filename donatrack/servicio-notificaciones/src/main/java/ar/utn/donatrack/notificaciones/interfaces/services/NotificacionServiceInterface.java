@@ -8,6 +8,9 @@ import java.util.UUID;
 
 public interface NotificacionServiceInterface {
     void enviar(SolicitudNotificacionDto solicitud);
+
+    // Entrega 7: igual que enviar, pero devuelve cómo quedó la notificación (lo usa gRPC).
+    Notificacion procesar(SolicitudNotificacionDto solicitud);
     List<Notificacion> obtenerTodas();
     Notificacion obtenerPorId(UUID id);
     void marcarLeida(UUID id);

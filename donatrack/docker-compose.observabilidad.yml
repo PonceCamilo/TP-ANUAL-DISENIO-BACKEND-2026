@@ -8,7 +8,6 @@
 #   Loki        (3100)  almacén de logs interno
 #   Promtail            lee los logs de los contenedores y los manda a Loki
 #   Autoheal            reinicia los contenedores que el healthcheck marca como unhealthy
-
 services:
   servicio-notificaciones:
     # Política de reinicio ante FALLO DEL PROCESO
@@ -82,7 +81,6 @@ services:
     command: ["-config.file=/etc/promtail/promtail-config.yml"]
     volumes:
       - ./observabilidad/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
-      # Solo lectura pq promtail necesita listar contenedores y leer sus logs, no modificarlos.
       - /var/run/docker.sock:/var/run/docker.sock:ro
     depends_on:
       - loki
