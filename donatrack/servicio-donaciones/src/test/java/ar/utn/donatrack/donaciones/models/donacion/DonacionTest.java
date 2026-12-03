@@ -3,6 +3,7 @@ package ar.utn.donatrack.donaciones.models.donacion;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionReservadaException;
 import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoModificableException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesVencidosException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienNoEncontradoException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienIncompatibleConDonacionException;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionDeEstadoIlegalException;
@@ -157,6 +158,13 @@ class DonacionTest {
     @DisplayName("cambiarEstadoManualmente(): lo que puede hacer la persona administradora")
     class CambioManual {
 
+        /** Entrega 7: para pasar a VENCIDA hace falta algún bien que ya haya pasado su fecha. */
+        private void conAlimentoVencidoHace(int dias) {
+            donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("arroz").cantidad(BigDecimal.ONE).unidad("kg")
+                    .fechaVencimiento(FechaHoraArgentina.hoy().minusDays(dias)).build());
+        }
+
         @Test
         @DisplayName("No puede pasar a ASIGNACION_REALIZADA: eso se hace asignando")
         void noAsignaAMano() {
@@ -168,8 +176,9 @@ class DonacionTest {
         }
 
         @Test
-        @DisplayName("Sí puede marcarla VENCIDA, como pide el enunciado")
+        @DisplayName("Sí puede marcarla VENCIDA, como pide el enunciado, si algún bien ya venció")
         void marcaVencida() {
+            conAlimentoVencidoHace(2);
             donacion.cambiarEstadoManualmente("VENCIDA", "Se pasó la fecha");
 
             assertThat(donacion.estaEnEstado("VENCIDA")).isTrue();
@@ -178,6 +187,7 @@ class DonacionTest {
         @Test
         @DisplayName("El nombre de la transición manual se deriva del origen y el destino")
         void nombreDerivado() {
+            conAlimentoVencidoHace(2);
             donacion.cambiarEstadoManualmente("VENCIDA", "Se pasó la fecha");
 
             CambioEstado registro = donacion.getHistorialEstados().getLast();
@@ -201,11 +211,55 @@ class DonacionTest {
         @Test
         @DisplayName("Repetir otro estado sigue siendo una transición ilegal")
         void otroEstadoRepetido() {
+            conAlimentoVencidoHace(2);
             donacion.cambiarEstadoManualmente("VENCIDA", "Se pasó la fecha");
 
             assertThatThrownBy(() -> donacion.cambiarEstadoManualmente("VENCIDA", "otra vez"))
                     .isInstanceOf(TransicionDeEstadoIlegalException.class);
             assertThat(donacion.getHistorialEstados()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: una campera no se puede marcar VENCIDA")
+        void sinPerecederosNoVence() {
+            donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("campera").cantidad(BigDecimal.ONE).unidad("unidades").build());
+
+            assertThatThrownBy(() -> donacion.cambiarEstadoManualmente("VENCIDA", "Está rota"))
+                    .isInstanceOf(DonacionSinBienesVencidosException.class)
+                    .hasMessageContaining("no tiene bienes vencidos");
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+            assertThat(donacion.getHistorialEstados()).isEmpty();
+            assertThat(donacion.eventosPendientes()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Entrega 7: un alimento que vence en unos meses tampoco, ni uno que vence hoy")
+        void alimentoQueNoVencio() {
+            donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("fideos").cantidad(BigDecimal.ONE).unidad("kg")
+                    .fechaVencimiento(FechaHoraArgentina.hoy().plusMonths(3)).build());
+            donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("arroz").cantidad(BigDecimal.ONE).unidad("kg")
+                    .fechaVencimiento(FechaHoraArgentina.hoy()).build());
+
+            assertThatThrownBy(() -> donacion.cambiarEstadoManualmente("VENCIDA", null))
+                    .isInstanceOf(DonacionSinBienesVencidosException.class);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: sin motivo, el historial dice cuándo venció (el bien que venció primero)")
+        void motivoAutomatico() {
+            conAlimentoVencidoHace(2);
+            conAlimentoVencidoHace(5);
+            String fecha = FechaHoraArgentina.hoy().minusDays(5)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+
+            donacion.cambiarEstadoManualmente("VENCIDA", " ");
+
+            assertThat(donacion.getHistorialEstados().getLast().getJustificacion()).isEqualTo("Venció el " + fecha);
+            assertThat(donacion.primerVencimientoPasadoAl(FechaHoraArgentina.hoy()))
+                    .contains(FechaHoraArgentina.hoy().minusDays(5));
         }
     }
 

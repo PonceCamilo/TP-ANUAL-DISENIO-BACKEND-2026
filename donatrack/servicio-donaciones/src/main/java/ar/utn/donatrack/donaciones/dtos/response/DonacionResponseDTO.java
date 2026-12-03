@@ -31,6 +31,12 @@ public class DonacionResponseDTO {
     /** URLs de las fotos que cargó la entidad al recibirla; vacía si no hay (Entrega 6). */
     private final List<String> fotosEntrega;
 
+    /**
+     * Si algún bien perecedero ya pasó su fecha (Entrega 7). Solo entonces se puede
+     * pasar a VENCIDA; así el front no tiene que calcular fechas.
+     */
+    private final boolean tieneBienesVencidos;
+
     private final List<BienResponseDTO> bienes;
     private final List<CambioEstadoResponseDTO> historialEstados;
 }

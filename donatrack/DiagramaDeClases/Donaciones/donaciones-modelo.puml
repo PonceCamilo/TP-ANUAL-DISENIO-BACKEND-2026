@@ -342,6 +342,7 @@ package donacion {
         public agregarBien(bien: Bien): void
         public reemplazarBien(idBien: UUID, nuevo: Bien): void
         public tieneBienesVencidosAl(fecha: LocalDate): boolean
+        public primerVencimientoPasadoAl(fecha: LocalDate): Optional<LocalDate>
         public exigirSinBienesVencidosAl(fecha: LocalDate): void
         public estaEnEstado(nombreEstado: String): boolean
         public cantidadTotal(): BigDecimal

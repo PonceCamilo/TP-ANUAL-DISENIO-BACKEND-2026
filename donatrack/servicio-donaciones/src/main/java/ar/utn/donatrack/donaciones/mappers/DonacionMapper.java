@@ -15,6 +15,7 @@ import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienConEstado;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienGenerico;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienPerecible;
+import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -37,6 +38,7 @@ public class DonacionMapper {
                 .idRutaLogistica(donacion.getIdRutaLogistica())
                 .fechaEntrega(donacion.getFechaEntrega())
                 .fotosEntrega(List.copyOf(donacion.getFotosEntrega()))
+                .tieneBienesVencidos(donacion.tieneBienesVencidosAl(FechaHoraArgentina.hoy()))
                 .bienes(toBienesDTO(donacion.getBienes()))
                 .historialEstados(toHistorialDTO(donacion.getHistorialEstados()))
                 .build();

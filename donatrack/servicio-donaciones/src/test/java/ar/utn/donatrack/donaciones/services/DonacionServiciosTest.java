@@ -25,6 +25,7 @@ import ar.utn.donatrack.donaciones.dtos.response.DonacionResponseDTO;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionDeEstadoIlegalException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoEncontradaException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesVencidosException;
 import ar.utn.donatrack.donaciones.exceptions.entidadesExceptions.EntidadBeneficiariaNoEncontradaException;
 import ar.utn.donatrack.donaciones.dtos.response.CandidatosPendientesResponseDTO;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioCandidatosAsignacion;
@@ -269,12 +270,34 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("Un cambio válido actualiza el estado y queda registrado en el historial")
         void cambioValido() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
             comandos.cambiarEstado(donacion.getId(), dtoCambioEstado("VENCIDA", null));
 
             assertThat(donacion.estaEnEstado("VENCIDA")).isTrue();
             assertThat(donacion.getHistorialEstados()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: una donación sin bienes vencidos no pasa a VENCIDA (422) y no se guarda nada")
+        void vencidaSinBienesVencidos() {
+            when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
+
+            assertThatThrownBy(() -> comandos.cambiarEstado(donacion.getId(), dtoCambioEstado("VENCIDA", null)))
+                    .isInstanceOf(DonacionSinBienesVencidosException.class);
+
+            verify(repositorio, never()).guardar(any());
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+        }
+
+        @Test
+        @DisplayName("Entrega 7: la respuesta dice si tiene bienes vencidos, para que el front ofrezca Vencida")
+        void respuestaConBienesVencidos() {
+            DonacionMapper mapper = new DonacionMapper();
+
+            assertThat(mapper.toDTO(donacionVencida()).isTieneBienesVencidos()).isTrue();
+            assertThat(mapper.toDTO(donacion).isTieneBienesVencidos()).isFalse();
         }
 
         @Test
@@ -292,6 +315,7 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("PERSISTE el cambio de estado")
         void persisteElCambioDeEstado() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             // Sin este guardado el cambio se pierde: con JPA la entidad que
             // devuelve el repositorio queda detached al cerrar la transacción de
             // lectura. Es el bug que los tests con mock NO detectaban y que
@@ -343,6 +367,7 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("Un cambio a un estado que NO es ENTREGADA no deja evento de entrega")
         void otrosEstadosNoSonEntrega() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
             comandos.cambiarEstado(donacion.getId(), dtoCambioEstado("VENCIDA", null));
@@ -355,6 +380,7 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("Si la donación deja EN_DEPOSITO, el evento lo indica (su ranking sale de la bandeja)")
         void salirDelDepositoLoIndica() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             // Una donación vencida no se puede asignar: su ranking no debe seguir
             // en la bandeja hasta el matchmaking de la noche siguiente.
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));

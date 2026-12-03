@@ -16,6 +16,7 @@ import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienNoEncontr
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionConVariosBienesException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoModificableException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesVencidosException;
 import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
@@ -46,6 +47,7 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -58,6 +60,7 @@ import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion
 import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.EN_DEPOSITO;
 import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.EN_TRASLADO;
 import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.LISTA_PARA_ENTREGAR;
+import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.VENCIDA;
 
 /**
  * Una donación ya segmentada: pertenece a una única subcategoría y es la unidad
@@ -425,6 +428,15 @@ public class Donacion extends EntidadPersistible {
                 .anyMatch(vencimiento -> vencimiento.isBefore(fecha));
     }
 
+    /** El vencimiento más viejo de los que ya pasaron a esa fecha; vacío si no venció nada. */
+    public Optional<LocalDate> primerVencimientoPasadoAl(LocalDate fecha) {
+        return bienes.stream()
+                .map(Bien::vencimiento)
+                .flatMap(Optional::stream)
+                .filter(vencimiento -> vencimiento.isBefore(fecha))
+                .min(LocalDate::compareTo);
+    }
+
     /** Una donación con bienes vencidos no se asigna ni se le buscan candidatas (422). */
     public void exigirSinBienesVencidosAl(LocalDate fecha) {
         if (tieneBienesVencidosAl(fecha)) {
@@ -450,6 +462,9 @@ public class Donacion extends EntidadPersistible {
      * aviso de logística (regreso-deposito, por el broker) y el cambio que hace el
      * front. Antes, si el aviso llegaba primero, el segundo era una transición
      * ilegal y la administración veía un error aunque la donación quedaba bien.
+     *
+     * Entrega 7: a VENCIDA solo se pasa si algún bien perecedero ya venció (ver
+     * marcarVencida).
      */
     public void cambiarEstadoManualmente(String estadoDestino, String justificacion) {
         if (ASIGNACION_REALIZADA.equals(estadoDestino)) {
@@ -459,7 +474,32 @@ public class Donacion extends EntidadPersistible {
         if (EN_DEPOSITO.equals(estadoDestino) && estaEnEstado(EN_DEPOSITO)) {
             return;
         }
+        if (VENCIDA.equals(estadoDestino) && estaEnEstado(EN_DEPOSITO)) {
+            marcarVencida(justificacion);
+            return;
+        }
         cambiarEstado(estadoDestino, "Cambio manual de " + estadoNombre + " a " + estadoDestino, justificacion);
+    }
+
+    private static final DateTimeFormatter DIA_MES_ANIO = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    /**
+     * Entrega 7: antes se podía marcar como vencida cualquier donación en depósito,
+     * incluso una campera o fideos que vencen en marzo, y el historial registraba algo
+     * falso. Ahora hace falta que algún bien perecedero ya haya pasado su fecha (lo
+     * mismo que la saca del cálculo de candidatas). Si no se da un motivo, el
+     * historial lo completa: "Venció el 02/12/2026".
+     *
+     * Un bien que no sirve por otra razón (roto, en mal estado) no está vencido: se da
+     * de baja. Solo se llega desde el depósito; desde otro estado la máquina de estados
+     * rechaza la transición como siempre.
+     */
+    private void marcarVencida(String justificacion) {
+        LocalDate vencio = primerVencimientoPasadoAl(FechaHoraArgentina.hoy())
+                .orElseThrow(() -> new DonacionSinBienesVencidosException(id));
+        String motivo = justificacion == null || justificacion.isBlank()
+                ? "Venció el " + vencio.format(DIA_MES_ANIO) : justificacion;
+        cambiarEstado(VENCIDA, "Cambio manual de " + estadoNombre + " a " + VENCIDA, motivo);
     }
 
     /**

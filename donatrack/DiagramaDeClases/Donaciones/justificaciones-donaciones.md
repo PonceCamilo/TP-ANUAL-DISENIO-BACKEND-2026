@@ -454,6 +454,28 @@ La regla de qué unidad admite decimales está en `Categoria.Unidades.admiteDeci
 
 **Justificación.** `BigDecimal` con escala 2 representa exactamente lo que se escribe en el formulario, y la regla de los enteros vive en el back, que es la única puerta de entrada: la base acepta decimales en cualquier columna porque la unidad es texto y no la conoce.
 
+## 15. "Vencida" solo si algún bien ya venció
+
+**Problema.** Desde el depósito se podía pasar cualquier donación a VENCIDA (`EnDepositoState` lo acepta siempre), así que se podía marcar como vencida una campera, o unos fideos que vencen en marzo, y el historial registraba algo falso.
+
+**Decisión.**
+
+- `Donacion.cambiarEstadoManualmente` pasa a VENCIDA solo si algún bien perecedero ya pasó su fecha, la misma regla (`tieneBienesVencidosAl`) que saca la donación del cálculo de candidatas y que usa el filtro `vencidas=true`. Si no, responde 422 con `DonacionSinBienesVencidosException`.
+- Si no se manda motivo, el historial lo completa con la fecha del bien que venció primero: "Venció el 02/12/2026".
+- `DonacionResponseDTO.tieneBienesVencidos` le dice al front si corresponde ofrecer "Marcar como vencida", sin que tenga que calcular fechas.
+
+La regla está en la donación y no en `EnDepositoState`, porque el estado no conoce los bienes. Desde otro estado, la máquina de estados sigue rechazando la transición como antes.
+
+**Casos que quedan afuera.** Un alimento roto o en mal estado antes de vencer no está vencido: se da de baja. Una donación ya asignada que vence antes de despacharse tampoco puede pasar a VENCIDA (solo se llega desde el depósito); por ahora se da de baja, porque sumar el paso Asignación realizada → Vencida cambia la máquina de estados.
+
+**Alternativas.**
+
+- Validar solo en el front: Swagger, Postman o cualquier otro cliente seguirían marcando camperas como vencidas.
+- Permitirlo según la categoría (solo alimentos, bebidas y medicamentos): unos fideos que vencen en marzo seguirían pudiendo marcarse hoy.
+- Ponerla en `EnDepositoState`: obligaría a pasarle los bienes al estado.
+
+**Justificación.** El estado VENCIDA describe un hecho que el sistema puede comprobar con las fechas que ya guarda, así que el back lo exige en lugar de confiar en quien hace el cambio.
+
 ---
 
 ## Anexo: filas para la hoja "Justificaciones diseño tp anual" (pestaña ENTREGA 5)
