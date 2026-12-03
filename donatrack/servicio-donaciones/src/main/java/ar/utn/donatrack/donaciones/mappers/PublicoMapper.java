@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.mappers;
 
+import ar.utn.donatrack.donaciones.util.Cantidades;
 import ar.utn.donatrack.donaciones.dtos.response.publico.DonacionEntregadaPublicaDTO;
 import ar.utn.donatrack.donaciones.dtos.response.publico.EntidadPublicaDTO;
 import ar.utn.donatrack.donaciones.dtos.response.publico.UbicacionPublicaDTO;
@@ -41,7 +42,7 @@ public class PublicoMapper {
         return DonacionEntregadaPublicaDTO.builder()
                 .id(donacion.getId())
                 .subcategoria(donacion.getSubcategoria() == null ? null : donacion.getSubcategoria().getTipo())
-                .cantidad(donacion.cantidadTotal())
+                .cantidad(Cantidades.normalizar(donacion.cantidadTotal()))
                 .unidad(donacion.getBienes().stream().map(Bien::getUnidad).findFirst().orElse(null))
                 .fechaEntrega(donacion.getFechaEntrega())
                 .foto(donacion.fotoParaMostrar().orElse(null))
@@ -68,9 +69,9 @@ public class PublicoMapper {
                 .nombre(necesidad.getNombre())
                 .descripcion(necesidad.getDescripcion())
                 .subcategoria(necesidad.getSubcategoria() == null ? null : necesidad.getSubcategoria().getTipo())
-                .cantidadObjetivo(necesidad.getCantidadObjetivo())
+                .cantidadObjetivo(Cantidades.normalizar(necesidad.getCantidadObjetivo()))
                 .unidad(necesidad.getUnidad())
-                .cantidadRecibida(necesidad.cantidadRecibidaAl(hoy))
+                .cantidadRecibida(Cantidades.normalizar(necesidad.cantidadRecibidaAl(hoy)))
                 .campania(campania.getDescripcionGeneral())
                 .finDeCampania(campania.getFechaFin())
                 .build();

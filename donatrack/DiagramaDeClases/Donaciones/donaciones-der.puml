@@ -114,8 +114,8 @@ entity necesidad {
   subcategoria_tipo : varchar(255)
   subcategoria_tipo_normalizado : varchar(255)
   fecha_registro : date
-  cantidad_objetivo : integer
-  cantidad_recibida : integer
+  cantidad_objetivo : numeric(12,2)
+  cantidad_recibida : numeric(12,2)
   unidad : varchar(30)
   campania_id : uuid <<FK, IX>>
 }
@@ -158,7 +158,7 @@ entity bien {
   tipo_bien : varchar(31) <<NN>>
   descripcion : varchar(255)
   foto : varchar(2048)
-  cantidad : integer
+  cantidad : numeric(12,2)
   unidad : varchar(255)
   subcategoria_tipo : varchar(255)
   subcategoria_tipo_normalizado : varchar(255)

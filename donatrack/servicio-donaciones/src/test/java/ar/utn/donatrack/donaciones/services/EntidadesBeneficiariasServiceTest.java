@@ -36,6 +36,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -106,7 +107,7 @@ class EntidadesBeneficiariasServiceTest {
         return NecesidadExtraordinariaRequestDTO.builder()
                 .nombre(nombre)
                 .descripcion("Descripción de " + nombre)
-                .cantidadObjetivo(objetivo)
+                .cantidadObjetivo(BigDecimal.valueOf(objetivo))
                 .build();
     }
 
@@ -114,7 +115,7 @@ class EntidadesBeneficiariasServiceTest {
         return NecesidadRecurrenteRequestDTO.builder()
                 .nombre(nombre)
                 .descripcion("Descripción de " + nombre)
-                .cantidadObjetivo(objetivo)
+                .cantidadObjetivo(BigDecimal.valueOf(objetivo))
                 .periodo(periodo)
                 .build();
     }
@@ -123,7 +124,7 @@ class EntidadesBeneficiariasServiceTest {
     private Necesidad necesidadYaCargada(String nombre) {
         NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
         necesidad.setNombre(nombre);
-        necesidad.setCantidadObjetivo(100);
+        necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
         campania.agregarNecesidad(necesidad);
         return necesidad;
     }
@@ -363,7 +364,7 @@ class EntidadesBeneficiariasServiceTest {
                     dtoExtraordinaria("Arroz integral", 250));
 
             assertThat(necesidad.getNombre()).isEqualTo("Arroz integral");
-            assertThat(necesidad.getCantidadObjetivo()).isEqualTo(250);
+            assertThat(necesidad.getCantidadObjetivo()).isEqualByComparingTo("250");
             verify(repositorio).guardar(entidad);
         }
 
@@ -373,13 +374,13 @@ class EntidadesBeneficiariasServiceTest {
             // Si una edición del catálogo borrara lo recibido, se perdería el
             // avance real de la necesidad.
             Necesidad necesidad = necesidadYaCargada("Arroz");
-            necesidad.recibir(40, FechaHoraArgentina.hoy());
+            necesidad.recibir(BigDecimal.valueOf(40), FechaHoraArgentina.hoy());
             when(repositorio.buscarPorId(entidad.getId())).thenReturn(Optional.of(entidad));
 
             servicio.actualizarNecesidad(entidad.getId(), campania.getIdCampania(), necesidad.getId(),
                     dtoExtraordinaria("Arroz", 300));
 
-            assertThat(necesidad.getCantidadRecibida()).isEqualTo(40);
+            assertThat(necesidad.getCantidadRecibida()).isEqualByComparingTo("40");
         }
 
         @Test
@@ -387,7 +388,7 @@ class EntidadesBeneficiariasServiceTest {
         void actualizaPeriodicidadSinReiniciarPeriodo() {
             NecesidadRecurrente recurrente = new NecesidadRecurrente();
             recurrente.setNombre("Fideos");
-            recurrente.setCantidadObjetivo(100);
+            recurrente.setCantidadObjetivo(BigDecimal.valueOf(100));
             recurrente.setPeriodo(Periodicidad.SEMANAL);
             LocalDate inicioOriginal = LocalDate.now().minusDays(3);
             recurrente.setFechaInicioPeriodo(inicioOriginal);
@@ -421,7 +422,7 @@ class EntidadesBeneficiariasServiceTest {
         void rechazaCambioDeTipoInverso() {
             NecesidadRecurrente recurrente = new NecesidadRecurrente();
             recurrente.setNombre("Fideos");
-            recurrente.setCantidadObjetivo(100);
+            recurrente.setCantidadObjetivo(BigDecimal.valueOf(100));
             recurrente.setPeriodo(Periodicidad.SEMANAL);
             campania.agregarNecesidad(recurrente);
             when(repositorio.buscarPorId(entidad.getId())).thenReturn(Optional.of(entidad));

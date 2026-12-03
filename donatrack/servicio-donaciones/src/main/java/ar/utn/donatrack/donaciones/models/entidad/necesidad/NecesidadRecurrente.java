@@ -11,6 +11,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
@@ -61,12 +62,12 @@ public class NecesidadRecurrente extends Necesidad {
     public void actualizarPeriodo(LocalDate hoy) {
         if (periodoVencido(hoy)) {
             this.fechaInicioPeriodo = periodo.inicioDelPeriodoVigente(fechaInicioPeriodo, hoy);
-            this.cantidadRecibida = 0;
+            this.cantidadRecibida = BigDecimal.ZERO;
         }
     }
 
     @Override
-    public void recibir(int cantidad, LocalDate fecha) {
+    public void recibir(BigDecimal cantidad, LocalDate fecha) {
         actualizarPeriodo(fecha);
         super.recibir(cantidad, fecha);
     }
@@ -77,7 +78,7 @@ public class NecesidadRecurrente extends Necesidad {
      * objetivo. Es la diferencia central con la extraordinaria.
      */
     @Override
-    public int cantidadRecibidaAl(LocalDate fecha) {
-        return periodoVencido(fecha) ? 0 : cantidadRecibida;
+    public BigDecimal cantidadRecibidaAl(LocalDate fecha) {
+        return periodoVencido(fecha) ? BigDecimal.ZERO : recibida();
     }
 }

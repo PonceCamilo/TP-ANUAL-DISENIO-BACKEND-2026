@@ -3,6 +3,7 @@ package ar.utn.donatrack.donaciones.dtos.response.publico;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -17,7 +18,7 @@ public class DonacionEntregadaPublicaDTO {
     private final UUID id;
     private final String subcategoria;
     /** Suma de las cantidades de sus bienes. */
-    private final int cantidad;
+    private final BigDecimal cantidad;
     /** Unidad del primer bien (los bienes de una donación son de la misma subcategoría). */
     private final String unidad;
     private final LocalDateTime fechaEntrega;

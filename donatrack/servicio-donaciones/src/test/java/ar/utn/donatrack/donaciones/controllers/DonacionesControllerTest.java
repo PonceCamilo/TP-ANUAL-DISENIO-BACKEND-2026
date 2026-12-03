@@ -45,6 +45,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -127,7 +128,7 @@ class DonacionesControllerTest {
         BienRequestDTO bien = new BienRequestDTO();
         bien.setSubcategoria("arroz");
         bien.setDescripcion("Arroz largo fino");
-        bien.setCantidad(10);
+        bien.setCantidad(BigDecimal.valueOf(10));
         bien.setUnidad("kg");
         bien.setFechaVencimiento(VENCIMIENTO);
         return new DonacionRequestDTO(idDonante, "Colecta de alimentos", List.of(bien));
@@ -141,7 +142,7 @@ class DonacionesControllerTest {
         donacion.agregarBien(BienPerecible.builder()
                 .subcategoria(new Subcategoria("arroz"))
                 .descripcion("Arroz largo fino")
-                .cantidad(10)
+                .cantidad(BigDecimal.valueOf(10))
                 .unidad("kg")
                 .fechaVencimiento(VENCIMIENTO)
                 .build());
@@ -487,6 +488,39 @@ class DonacionesControllerTest {
         }
 
         @Test
+        @DisplayName("Entrega 7: acepta 4,5 kg de arroz")
+        void kilosConDecimales() throws Exception {
+            when(segmentadorService.registrar(any()))
+                    .thenReturn(new DonacionMapper().toDTOList(List.of(donacionSegmentada())));
+            DonacionRequestDTO conDecimales = requestValido();
+            conDecimales.getBienes().getFirst().setCantidad(new BigDecimal("4.5"));
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(conDecimales)))
+                    .andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("Entrega 7: devuelve 400 con 2,5 camperas, porque lo que va en unidades se cuenta entero")
+        void unidadesConDecimales() throws Exception {
+            BienRequestDTO camperas = new BienRequestDTO();
+            camperas.setSubcategoria("Camperas");
+            camperas.setCantidad(new BigDecimal("2.5"));
+            camperas.setUnidad("unidades");
+            camperas.setEsNuevo(false);
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(
+                                    new DonacionRequestDTO(idDonante, "Camperas", List.of(camperas)))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("número entero")));
+
+            verify(segmentadorService, never()).registrar(any());
+        }
+
+        @Test
         @DisplayName("Cada bien de la respuesta informa su id y su tipo")
         void respuestaConIdYTipoDelBien() throws Exception {
             when(segmentadorService.registrar(any()))
@@ -627,6 +661,10 @@ class DonacionesControllerTest {
     class ModificacionDeBien {
 
         private String cuerpo(String subcategoria, int cantidad) throws Exception {
+            return cuerpo(subcategoria, BigDecimal.valueOf(cantidad));
+        }
+
+        private String cuerpo(String subcategoria, BigDecimal cantidad) throws Exception {
             BienRequestDTO dto = new BienRequestDTO();
             dto.setSubcategoria(subcategoria);
             dto.setDescripcion("Bien corregido");

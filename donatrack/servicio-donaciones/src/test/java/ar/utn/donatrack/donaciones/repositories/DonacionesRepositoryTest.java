@@ -22,6 +22,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
+import java.math.BigDecimal;
 import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.time.Clock;
@@ -84,7 +85,7 @@ class DonacionesRepositoryTest {
         return donacion(idDonante, subcategoria, fecha, BienGenerico.builder()
                 .subcategoria(new Subcategoria(subcategoria))
                 .descripcion(subcategoria)
-                .cantidad(1)
+                .cantidad(BigDecimal.valueOf(1))
                 .unidad("unidades")
                 .build());
     }
@@ -100,7 +101,7 @@ class DonacionesRepositoryTest {
 
     private static Bien perecible(String subcategoria, LocalDate vence) {
         return BienPerecible.builder().subcategoria(new Subcategoria(subcategoria))
-                .descripcion(subcategoria).cantidad(1).unidad("litros")
+                .descripcion(subcategoria).cantidad(BigDecimal.valueOf(1)).unidad("litros")
                 .fechaVencimiento(vence).build();
     }
 

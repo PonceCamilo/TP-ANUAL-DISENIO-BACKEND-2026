@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.mappers;
 
+import ar.utn.donatrack.donaciones.util.Cantidades;
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.DonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.response.BienResponseDTO;
@@ -88,7 +89,7 @@ public class DonacionMapper {
                 .categoria(Categoria.de(bien.getSubcategoria()).name())
                 .descripcion(bien.getDescripcion())
                 .foto(bien.getFoto())
-                .cantidad(bien.getCantidad())
+                .cantidad(Cantidades.normalizar(bien.getCantidad()))
                 .unidad(bien.getUnidad())
                 .esNuevo(bien.nuevo().orElse(null))
                 .fechaVencimiento(bien.vencimiento().orElse(null))

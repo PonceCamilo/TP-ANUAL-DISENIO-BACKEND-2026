@@ -16,11 +16,13 @@ import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienNoEncontr
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionConVariosBienesException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoModificableException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesException;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.models.donacion.estado.EstadoDonacionBase;
 import ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
+import ar.utn.donatrack.donaciones.util.Cantidades;
 import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.CollectionTable;
@@ -41,6 +43,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -260,7 +263,7 @@ public class Donacion extends EntidadPersistible {
                     String que = bien.getDescripcion() != null && !bien.getDescripcion().isBlank()
                             ? bien.getDescripcion()
                             : bien.getSubcategoria() != null ? bien.getSubcategoria().getTipo() : "bienes";
-                    return bien.getCantidad() + unidad + " de " + que;
+                    return Cantidades.enTexto(bien.getCantidad()) + unidad + " de " + que;
                 })
                 .collect(java.util.stream.Collectors.joining(", "));
         String texto = bienes.isBlank() ? (getDescripcion() == null ? "una donación" : getDescripcion()) : bienes;
@@ -487,8 +490,9 @@ public class Donacion extends EntidadPersistible {
     }
 
     /** Suma de las cantidades de sus bienes; es lo que se imputa a las necesidades al entregarla. */
-    public int cantidadTotal() {
-        return bienes.stream().mapToInt(Bien::getCantidad).sum();
+    public BigDecimal cantidadTotal() {
+        return bienes.stream().map(Bien::getCantidad).filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -514,8 +518,11 @@ public class Donacion extends EntidadPersistible {
      * bien saca la cantidad pedida y la pone en una donación nueva, de la misma
      * persona y en depósito; un bien que queda en cero sale de esta. Solo mientras
      * está en depósito, y las dos partes tienen que quedar con algo.
+     *
+     * Entrega 7: de kilos y litros se pueden separar decimales (2,25 kg), con hasta
+     * 2; de lo que se mide en unidades, solo enteros (no se separa 1,5 silla).
      */
-    public Donacion dividir(java.util.Map<UUID, Integer> cantidades) {
+    public Donacion dividir(java.util.Map<UUID, BigDecimal> cantidades) {
         if (!estaEnEstado(EstadosDonacion.EN_DEPOSITO)) {
             throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
                     "Solo se puede dividir una donación en depósito (está en " + estadoNombre + ").");
@@ -535,18 +542,30 @@ public class Donacion extends EntidadPersistible {
         parte.fechaDonacion = fechaDonacion;
         List<Bien> vacios = new ArrayList<>();
         for (Bien bien : bienes) {
-            Integer pedida = cantidades.get(bien.getId());
-            if (pedida == null || pedida == 0) {
+            BigDecimal pedida = cantidades.get(bien.getId());
+            if (pedida == null || pedida.signum() == 0) {
                 continue;
             }
-            if (pedida < 0 || pedida > bien.getCantidad()) {
+            String nombre = bien.getDescripcion() != null ? bien.getDescripcion()
+                    : bien.getSubcategoria() != null ? bien.getSubcategoria().getTipo() : "el bien";
+            if (!Categoria.Unidades.aceptaCantidad(bien.getUnidad(), pedida)) {
                 throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
-                        "La cantidad a separar de \"" + bien.getDescripcion() + "\" tiene que estar entre 1 y "
-                                + bien.getCantidad() + ".");
+                        "De \"" + nombre + "\" se separan unidades enteras: no se puede separar "
+                                + Cantidades.enTexto(pedida) + ".");
+            }
+            if (!Cantidades.tieneDecimalesPermitidos(pedida)) {
+                throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                        "La cantidad a separar de \"" + nombre + "\" admite hasta " + Cantidades.DECIMALES
+                                + " decimales.");
+            }
+            if (pedida.signum() < 0 || pedida.compareTo(bien.getCantidad()) > 0) {
+                throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                        "La cantidad a separar de \"" + nombre + "\" tiene que ser mayor que 0 y como mucho "
+                                + Cantidades.enTexto(bien.getCantidad()) + ".");
             }
             parte.agregarBien(bien.copiaCon(pedida));
-            bien.setCantidad(bien.getCantidad() - pedida);
-            if (bien.getCantidad() == 0) {
+            bien.setCantidad(bien.getCantidad().subtract(pedida));
+            if (bien.getCantidad().signum() == 0) {
                 vacios.add(bien);
             }
         }

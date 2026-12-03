@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -88,7 +89,7 @@ class AlgoritmosAsignacionTest {
         for (String nombre : nombresDeNecesidades) {
             Necesidad necesidad = new NecesidadExtraordinaria();
             necesidad.setNombre(nombre);
-            necesidad.setCantidadObjetivo(100);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
             campania.agregarNecesidad(necesidad);
         }
         return entidad;

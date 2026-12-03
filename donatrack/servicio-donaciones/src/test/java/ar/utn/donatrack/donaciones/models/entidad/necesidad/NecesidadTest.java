@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,34 +41,50 @@ class NecesidadTest {
         @DisplayName("Recibir una donación suma a la cantidad ya recibida")
         void sumaLaCantidad() {
             NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
-            necesidad.setCantidadObjetivo(100);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
 
-            necesidad.recibir(30, HOY);
+            necesidad.recibir(BigDecimal.valueOf(30), HOY);
 
-            assertThat(necesidad.getCantidadRecibida()).isEqualTo(30);
-            assertThat(necesidad.faltanteAl(HOY)).isEqualTo(70);
+            assertThat(necesidad.getCantidadRecibida()).isEqualByComparingTo("30");
+            assertThat(necesidad.faltanteAl(HOY)).isEqualByComparingTo("70");
         }
 
         @Test
         @DisplayName("Varias donaciones se acumulan")
         void acumulaVariasDonaciones() {
             NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
-            necesidad.setCantidadObjetivo(100);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
 
-            necesidad.recibir(30, HOY);
-            necesidad.recibir(45, HOY);
-            necesidad.recibir(10, HOY);
+            necesidad.recibir(BigDecimal.valueOf(30), HOY);
+            necesidad.recibir(BigDecimal.valueOf(45), HOY);
+            necesidad.recibir(BigDecimal.valueOf(10), HOY);
 
-            assertThat(necesidad.getCantidadRecibida()).isEqualTo(85);
+            assertThat(necesidad.getCantidadRecibida()).isEqualByComparingTo("85");
+        }
+
+        @Test
+        @DisplayName("Una necesidad de 12,5 litros: con 0,1 + 0,2 + 12,2 queda satisfecha, sin errores de redondeo")
+        void conDecimales() {
+            NecesidadExtraordinaria leche = new NecesidadExtraordinaria();
+            leche.setCantidadObjetivo(new BigDecimal("12.5"));
+
+            leche.recibir(new BigDecimal("0.1"), HOY);
+            leche.recibir(new BigDecimal("0.2"), HOY);
+            assertThat(leche.getCantidadRecibida()).isEqualByComparingTo("0.3");
+            assertThat(leche.faltanteAl(HOY)).isEqualByComparingTo("12.2");
+
+            leche.recibir(new BigDecimal("12.2"), HOY);
+            assertThat(leche.estaSatisfechaAl(HOY)).isTrue();
+            assertThat(leche.faltanteAl(HOY)).isZero();
         }
 
         @Test
         @DisplayName("Lo que falta nunca es negativo")
         void faltanteNoNegativo() {
             NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
-            necesidad.setCantidadObjetivo(100);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
 
-            necesidad.recibir(150, HOY);
+            necesidad.recibir(BigDecimal.valueOf(150), HOY);
 
             assertThat(necesidad.faltanteAl(HOY)).isZero();
         }
@@ -82,7 +99,7 @@ class NecesidadTest {
             NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
             necesidad.setNombre("Arroz para el comedor");
             necesidad.setDescripcion("Necesitamos bolsas de fideos y arroz");
-            necesidad.setCantidadObjetivo(100);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
             return necesidad;
         }
 
@@ -152,7 +169,7 @@ class NecesidadTest {
         private NecesidadExtraordinaria necesidadDe100() {
             NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
             necesidad.setNombre("Colchones tras la inundación");
-            necesidad.setCantidadObjetivo(100);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
             return necesidad;
         }
 
@@ -160,7 +177,7 @@ class NecesidadTest {
         @DisplayName("No está satisfecha mientras falte para el objetivo")
         void noSatisfechaSiFalta() {
             NecesidadExtraordinaria necesidad = necesidadDe100();
-            necesidad.recibir(99, HOY);
+            necesidad.recibir(BigDecimal.valueOf(99), HOY);
 
             assertThat(necesidad.estaSatisfechaAl(HOY)).isFalse();
         }
@@ -169,7 +186,7 @@ class NecesidadTest {
         @DisplayName("Queda satisfecha al alcanzar exactamente el objetivo")
         void satisfechaAlAlcanzarExacto() {
             NecesidadExtraordinaria necesidad = necesidadDe100();
-            necesidad.recibir(100, HOY);
+            necesidad.recibir(BigDecimal.valueOf(100), HOY);
 
             assertThat(necesidad.estaSatisfechaAl(HOY)).isTrue();
         }
@@ -178,7 +195,7 @@ class NecesidadTest {
         @DisplayName("Queda satisfecha si se supera el objetivo")
         void satisfechaAlSuperar() {
             NecesidadExtraordinaria necesidad = necesidadDe100();
-            necesidad.recibir(150, HOY);
+            necesidad.recibir(BigDecimal.valueOf(150), HOY);
 
             assertThat(necesidad.estaSatisfechaAl(HOY)).isTrue();
         }
@@ -190,7 +207,7 @@ class NecesidadTest {
             // cubierta la emergencia, la necesidad queda cerrada.
             NecesidadExtraordinaria necesidad = necesidadDe100();
             necesidad.setFechaRegistro(HOY.minusYears(3));
-            necesidad.recibir(100, HOY.minusYears(3));
+            necesidad.recibir(BigDecimal.valueOf(100), HOY.minusYears(3));
 
             assertThat(necesidad.estaSatisfechaAl(HOY)).isTrue();
             assertThat(necesidad.tipo()).isEqualTo(TipoNecesidad.EXTRAORDINARIA);
@@ -205,7 +222,7 @@ class NecesidadTest {
         private NecesidadRecurrente semanalDesde(LocalDate inicioPeriodo) {
             NecesidadRecurrente necesidad = new NecesidadRecurrente();
             necesidad.setNombre("Fideos semanales");
-            necesidad.setCantidadObjetivo(100);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
             necesidad.setPeriodo(Periodicidad.SEMANAL);
             necesidad.setFechaInicioPeriodo(inicioPeriodo);
             return necesidad;
@@ -252,7 +269,7 @@ class NecesidadTest {
             // semana actual. El período nuevo sigue empezando el mismo día de la
             // semana (domingo 1 → domingo 15), no el día en que se consulta.
             NecesidadRecurrente necesidad = semanalDesde(LocalDate.of(2026, 3, 1));
-            necesidad.recibir(80, LocalDate.of(2026, 3, 2));
+            necesidad.recibir(BigDecimal.valueOf(80), LocalDate.of(2026, 3, 2));
 
             necesidad.actualizarPeriodo(LocalDate.of(2026, 3, 17));
 
@@ -264,11 +281,11 @@ class NecesidadTest {
         @DisplayName("actualizarPeriodo() NO toca nada si el período sigue vigente")
         void periodoVigenteNoReinicia() {
             NecesidadRecurrente necesidad = semanalDesde(LocalDate.of(2026, 3, 1));
-            necesidad.recibir(80, LocalDate.of(2026, 3, 2));
+            necesidad.recibir(BigDecimal.valueOf(80), LocalDate.of(2026, 3, 2));
 
             necesidad.actualizarPeriodo(LocalDate.of(2026, 3, 4));
 
-            assertThat(necesidad.getCantidadRecibida()).isEqualTo(80);
+            assertThat(necesidad.getCantidadRecibida()).isEqualByComparingTo("80");
             assertThat(necesidad.getFechaInicioPeriodo()).isEqualTo(LocalDate.of(2026, 3, 1));
         }
 
@@ -276,11 +293,11 @@ class NecesidadTest {
         @DisplayName("Recibir en un período nuevo arranca de cero")
         void recibirEnPeriodoNuevo() {
             NecesidadRecurrente necesidad = semanalDesde(LocalDate.of(2026, 3, 1));
-            necesidad.recibir(80, LocalDate.of(2026, 3, 2));
+            necesidad.recibir(BigDecimal.valueOf(80), LocalDate.of(2026, 3, 2));
 
-            necesidad.recibir(30, LocalDate.of(2026, 3, 9));
+            necesidad.recibir(BigDecimal.valueOf(30), LocalDate.of(2026, 3, 9));
 
-            assertThat(necesidad.getCantidadRecibida()).isEqualTo(30);
+            assertThat(necesidad.getCantidadRecibida()).isEqualByComparingTo("30");
             assertThat(necesidad.getFechaInicioPeriodo()).isEqualTo(LocalDate.of(2026, 3, 8));
         }
 
@@ -288,7 +305,7 @@ class NecesidadTest {
         @DisplayName("Está satisfecha si alcanzó el objetivo y el período sigue vigente")
         void satisfechaDentroDelPeriodo() {
             NecesidadRecurrente necesidad = semanalDesde(LocalDate.of(2026, 3, 1));
-            necesidad.recibir(100, LocalDate.of(2026, 3, 2));
+            necesidad.recibir(BigDecimal.valueOf(100), LocalDate.of(2026, 3, 2));
 
             assertThat(necesidad.estaSatisfechaAl(LocalDate.of(2026, 3, 4))).isTrue();
         }
@@ -299,18 +316,18 @@ class NecesidadTest {
             // Diferencia central con la extraordinaria: aunque el contador diga 100,
             // como el período venció la necesidad vuelve a estar abierta.
             NecesidadRecurrente necesidad = semanalDesde(LocalDate.of(2026, 3, 1));
-            necesidad.recibir(100, LocalDate.of(2026, 3, 2));
+            necesidad.recibir(BigDecimal.valueOf(100), LocalDate.of(2026, 3, 2));
 
             assertThat(necesidad.estaSatisfechaAl(LocalDate.of(2026, 5, 1))).isFalse();
             assertThat(necesidad.cantidadRecibidaAl(LocalDate.of(2026, 5, 1))).isZero();
-            assertThat(necesidad.faltanteAl(LocalDate.of(2026, 5, 1))).isEqualTo(100);
+            assertThat(necesidad.faltanteAl(LocalDate.of(2026, 5, 1))).isEqualByComparingTo("100");
         }
 
         @Test
         @DisplayName("NO está satisfecha si el período está vigente pero falta cantidad")
         void faltaCantidadDentroDelPeriodo() {
             NecesidadRecurrente necesidad = semanalDesde(LocalDate.of(2026, 3, 1));
-            necesidad.recibir(50, LocalDate.of(2026, 3, 2));
+            necesidad.recibir(BigDecimal.valueOf(50), LocalDate.of(2026, 3, 2));
 
             assertThat(necesidad.estaSatisfechaAl(LocalDate.of(2026, 3, 4))).isFalse();
             assertThat(necesidad.tipo()).isEqualTo(TipoNecesidad.RECURRENTE);

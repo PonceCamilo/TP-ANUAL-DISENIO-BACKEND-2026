@@ -53,10 +53,14 @@ public class IncentivosClient {
                 nombreVisible));
     }
 
+    /**
+     * Cuántos bienes tiene la donación, lo mismo que se manda al registrarla (la cantidad de bienes de la carga).
+     * Antes se mandaba la suma de las cantidades, así que 80 kg de harina contaban como 80 bienes; con kilos y
+     * litros con decimales esa suma ni siquiera sería entera, y el campo de Incentivos es entero. Incentivos solo
+     * usa el valor del registro para sus misiones, así que este cambio no altera ninguna.
+     */
     private int cantidadBienes(Donacion donacion) {
-        return donacion.getBienes().stream()
-                .mapToInt(bien -> Math.max(1, bien.getCantidad()))
-                .sum();
+        return donacion.getBienes().size();
     }
 
     private List<String> categoriasDonadas(Donacion donacion) {

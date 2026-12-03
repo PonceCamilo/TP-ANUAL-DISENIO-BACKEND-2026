@@ -10,6 +10,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Set;
 
@@ -25,7 +26,7 @@ class BienRequestDTOTest {
     private BienRequestDTO bien(String subcategoria, String unidad, Boolean esNuevo, LocalDate vencimiento) {
         BienRequestDTO dto = new BienRequestDTO();
         dto.setSubcategoria(subcategoria);
-        dto.setCantidad(1);
+        dto.setCantidad(BigDecimal.valueOf(1));
         dto.setUnidad(unidad);
         dto.setEsNuevo(esNuevo);
         dto.setFechaVencimiento(vencimiento);
@@ -125,6 +126,32 @@ class BienRequestDTOTest {
 
         assertThat(falla(validar(bien("Cuadernos", "cajas", true, null)), "unidadAcordeALaCategoria")).isTrue();
         assertThat(falla(validar(bien("Jabón", "cajas", null, null)), "unidadAcordeALaCategoria")).isTrue();
+    }
+
+    @Test
+    @DisplayName("kilos y litros llevan hasta 2 decimales; lo que va en unidades, solo enteros")
+    void cantidadConDecimales() {
+        BienRequestDTO harina = arroz(null, EN_UN_ANIO);
+        harina.setCantidad(new BigDecimal("4.5"));
+        assertThat(validar(harina)).isEmpty();
+
+        BienRequestDTO leche = bien("Leche", "litros", null, EN_UN_ANIO);
+        leche.setCantidad(new BigDecimal("12.25"));
+        assertThat(validar(leche)).isEmpty();
+
+        BienRequestDTO camperas = bien("Camperas", "unidades", false, null);
+        camperas.setCantidad(new BigDecimal("2.5"));
+        assertThat(falla(validar(camperas), "cantidadEnteraSiSeMideEnUnidades")).isTrue();
+        camperas.setCantidad(new BigDecimal("2.00"));
+        assertThat(validar(camperas)).isEmpty();
+
+        BienRequestDTO demasiadosDecimales = arroz(null, EN_UN_ANIO);
+        demasiadosDecimales.setCantidad(new BigDecimal("1.125"));
+        assertThat(falla(validar(demasiadosDecimales), "cantidad")).isTrue();
+
+        BienRequestDTO cero = arroz(null, EN_UN_ANIO);
+        cero.setCantidad(BigDecimal.ZERO);
+        assertThat(falla(validar(cero), "cantidad")).isTrue();
     }
 
     @Test

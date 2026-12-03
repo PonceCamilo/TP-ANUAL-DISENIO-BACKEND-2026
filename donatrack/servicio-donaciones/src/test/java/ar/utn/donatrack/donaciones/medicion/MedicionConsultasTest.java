@@ -43,6 +43,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -182,7 +183,7 @@ class MedicionConsultasTest {
             NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
             // La mitad de las entidades necesita arroz: son las compatibles con las donaciones.
             necesidad.setNombre(i % 2 == 0 ? "Arroz para el comedor" : "Fideos secos");
-            necesidad.setCantidadObjetivo(50);
+            necesidad.setCantidadObjetivo(BigDecimal.valueOf(50));
 
             UUID idEntidad = UUID.randomUUID();
             Campania campania = new Campania();
@@ -251,7 +252,7 @@ class MedicionConsultasTest {
         donacion.agregarBien(BienGenerico.builder()
                 .subcategoria(new Subcategoria("Arroz"))
                 .descripcion("Paquete de arroz")
-                .cantidad(5)
+                .cantidad(BigDecimal.valueOf(5))
                 .unidad("kg")
                 .build());
         return donacion;

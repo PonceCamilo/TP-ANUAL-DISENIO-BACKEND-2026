@@ -22,6 +22,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -149,7 +150,7 @@ class AsignacionBatchServiceTest {
         void dejaAfueraLasVencidas() {
             Donacion vencida = donacionEnDeposito("leche");
             vencida.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("leche"))
-                    .descripcion("Leche").cantidad(1).unidad("litros")
+                    .descripcion("Leche").cantidad(BigDecimal.valueOf(1)).unidad("litros")
                     .fechaVencimiento(java.time.LocalDate.of(2020, 1, 1)).build());
             when(donacionesRepositorio.obtenerLoteEnEstado("EN_DEPOSITO", null, 100))
                     .thenReturn(List.of(vencida, donacionEnDeposito("arroz")));

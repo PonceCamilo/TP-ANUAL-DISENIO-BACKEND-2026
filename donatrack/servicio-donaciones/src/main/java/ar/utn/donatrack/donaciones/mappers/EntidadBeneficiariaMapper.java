@@ -10,6 +10,7 @@ import ar.utn.donatrack.donaciones.models.entidad.necesidad.Necesidad;
 import ar.utn.donatrack.donaciones.models.entidad.necesidad.NecesidadExtraordinaria;
 import ar.utn.donatrack.donaciones.models.entidad.necesidad.NecesidadRecurrente;
 import ar.utn.donatrack.donaciones.exceptions.comunes.TipoDesconocidoException;
+import ar.utn.donatrack.donaciones.util.Cantidades;
 import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -90,9 +91,9 @@ public class EntidadBeneficiariaMapper {
                     .descripcion(extra.getDescripcion())
                     .subcategoria(textoDe(extra.getSubcategoria()))
                     .categoria(Categoria.de(extra.getSubcategoria()).name())
-                    .cantidadObjetivo(extra.getCantidadObjetivo())
+                    .cantidadObjetivo(Cantidades.normalizar(extra.getCantidadObjetivo()))
                     .unidad(extra.getUnidad())
-                    .cantidadRecibida(extra.cantidadRecibidaAl(hoy))
+                    .cantidadRecibida(Cantidades.normalizar(extra.cantidadRecibidaAl(hoy)))
                     .satisfecha(extra.estaSatisfechaAl(hoy))
                     .build();
 
@@ -103,9 +104,9 @@ public class EntidadBeneficiariaMapper {
                     .descripcion(recu.getDescripcion())
                     .subcategoria(textoDe(recu.getSubcategoria()))
                     .categoria(Categoria.de(recu.getSubcategoria()).name())
-                    .cantidadObjetivo(recu.getCantidadObjetivo())
+                    .cantidadObjetivo(Cantidades.normalizar(recu.getCantidadObjetivo()))
                     .unidad(recu.getUnidad())
-                    .cantidadRecibida(recu.cantidadRecibidaAl(hoy))
+                    .cantidadRecibida(Cantidades.normalizar(recu.cantidadRecibidaAl(hoy)))
                     .satisfecha(recu.estaSatisfechaAl(hoy))
                     .periodo(recu.getPeriodo())
                     .fechaInicioPeriodo(recu.getFechaInicioPeriodo())

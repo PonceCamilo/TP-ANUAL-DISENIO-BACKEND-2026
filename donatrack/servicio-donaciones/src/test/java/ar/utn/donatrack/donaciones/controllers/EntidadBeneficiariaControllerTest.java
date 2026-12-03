@@ -28,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -108,8 +109,8 @@ class EntidadBeneficiariaControllerTest {
                 .id(idNecesidad)
                 .nombre("Colchones")
                 .descripcion("Colchones de una plaza")
-                .cantidadObjetivo(50)
-                .cantidadRecibida(0)
+                .cantidadObjetivo(BigDecimal.valueOf(50))
+                .cantidadRecibida(BigDecimal.valueOf(0))
                 .satisfecha(false)
                 .build();
     }
@@ -118,8 +119,8 @@ class EntidadBeneficiariaControllerTest {
         return NecesidadRecurrenteResponseDTO.builder()
                 .id(idNecesidad)
                 .nombre("Fideos")
-                .cantidadObjetivo(100)
-                .cantidadRecibida(0)
+                .cantidadObjetivo(BigDecimal.valueOf(100))
+                .cantidadRecibida(BigDecimal.valueOf(0))
                 .satisfecha(false)
                 .periodo(Periodicidad.SEMANAL)
                 .fechaInicioPeriodo(LocalDate.now())

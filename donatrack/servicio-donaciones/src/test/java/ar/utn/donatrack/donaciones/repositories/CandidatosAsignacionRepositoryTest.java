@@ -16,6 +16,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -179,7 +180,7 @@ class CandidatosAsignacionRepositoryTest {
         donacion.setIdDonante(UUID.randomUUID());
         donacion.setSubcategoria(new Subcategoria("Arroz"));
         donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("Arroz"))
-                .descripcion("Arroz").cantidad(1).unidad("kg").build());
+                .descripcion("Arroz").cantidad(BigDecimal.valueOf(1)).unidad("kg").build());
         return donacion;
     }
 

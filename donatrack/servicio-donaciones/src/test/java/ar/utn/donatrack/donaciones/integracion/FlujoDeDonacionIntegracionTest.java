@@ -26,6 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionOperations;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -34,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -104,10 +106,14 @@ class FlujoDeDonacionIntegracionTest {
     }
 
     private UUID registrarDonacion(UUID idDonante) throws Exception {
+        return registrarDonacion(idDonante, "5");
+    }
+
+    private UUID registrarDonacion(UUID idDonante, String kilos) throws Exception {
         String cuerpo = """
                 {"idDonante":"%s","descripcion":"Colecta",
-                 "bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg","fechaVencimiento":"2099-12-31"}]}
-                """.formatted(idDonante);
+                 "bienes":[{"subcategoria":"Arroz","cantidad":%s,"unidad":"kg","fechaVencimiento":"2099-12-31"}]}
+                """.formatted(idDonante, kilos);
         return UUID.fromString(enviar(post("/donaciones").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
                 .get(0).get("id").asText());
     }
@@ -159,6 +165,21 @@ class FlujoDeDonacionIntegracionTest {
                     .andExpect(status().isNoContent());
         }
         verify(incentivosClient).notificarDonacionExitosa(any(), any(), eq("ana@mail.com"), eq("EMAIL"), any());
+    }
+
+    @Test
+    @DisplayName("Entrega 7: 4,5 kg se guardan en la base y vuelven como 4.5, sin ceros de más")
+    void kilosConDecimales() throws Exception {
+        UUID idDonacion = registrarDonacion(crearDonante(), "4.5");
+
+        BigDecimal guardada = transaccion.execute(estado -> donaciones.buscarPorId(idDonacion).orElseThrow().cantidadTotal());
+        assertThat(guardada).isEqualByComparingTo("4.5");
+        String respuesta = mvc.perform(get("/donaciones/{id}", idDonacion))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(respuesta).get("bienes").get(0).get("cantidad").decimalValue())
+                .isEqualByComparingTo("4.5");
+        assertThat(respuesta).contains("\"cantidad\":4.5");
     }
 
     @Test

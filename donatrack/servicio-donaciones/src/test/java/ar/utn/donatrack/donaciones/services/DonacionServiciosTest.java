@@ -5,6 +5,7 @@ import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionEntregada;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionDadaDeBaja;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCambioDeEstado;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionAsignada;
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import ar.utn.donatrack.donaciones.dtos.response.RankingAlgoritmoResponseDTO;
@@ -131,7 +132,7 @@ class DonacionServiciosTest {
         vencida.setIdDonante(idDonante);
         vencida.setSubcategoria(new Subcategoria("leche"));
         vencida.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("leche"))
-                .descripcion("Leche").cantidad(2).unidad("litros")
+                .descripcion("Leche").cantidad(BigDecimal.valueOf(2)).unidad("litros")
                 .fechaVencimiento(LocalDate.of(2020, 1, 1)).build());
         return vencida;
     }
@@ -161,7 +162,7 @@ class DonacionServiciosTest {
         nueva.agregarBien(BienGenerico.builder()
                 .subcategoria(new Subcategoria(subcategoria))
                 .descripcion("Bien original")
-                .cantidad(5)
+                .cantidad(BigDecimal.valueOf(5))
                 .unidad("unidades")
                 .build());
         return nueva;
@@ -624,7 +625,7 @@ class DonacionServiciosTest {
             BienRequestDTO dto = new BienRequestDTO();
             dto.setSubcategoria(subcategoria);
             dto.setDescripcion("Bien corregido");
-            dto.setCantidad(10);
+            dto.setCantidad(BigDecimal.valueOf(10));
             dto.setUnidad("kg");
             dto.setFechaVencimiento(vencimiento);
             return dto;
@@ -639,7 +640,7 @@ class DonacionServiciosTest {
 
             assertThat(donacion.getBienes()).hasSize(1);
             assertThat(donacion.getBienes().getFirst().getDescripcion()).isEqualTo("Bien corregido");
-            assertThat(donacion.getBienes().getFirst().getCantidad()).isEqualTo(10);
+            assertThat(donacion.getBienes().getFirst().getCantidad()).isEqualByComparingTo("10");
         }
 
         @Test
@@ -681,7 +682,7 @@ class DonacionServiciosTest {
         @DisplayName("modificarUnicoBien() con varios bienes pide indicar cuál (409)")
         void variosBienesPideIndicarCual() {
             donacion.agregarBien(BienGenerico.builder()
-                    .subcategoria(new Subcategoria("arroz")).descripcion("Otro").cantidad(1).unidad("kg").build());
+                    .subcategoria(new Subcategoria("arroz")).descripcion("Otro").cantidad(BigDecimal.valueOf(1)).unidad("kg").build());
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
             assertThatThrownBy(() -> comandos.modificarUnicoBien(donacion.getId(), dtoBien("arroz", null)))

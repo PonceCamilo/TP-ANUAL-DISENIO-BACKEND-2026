@@ -13,6 +13,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -30,6 +31,9 @@ import java.util.UUID;
  * CICLO DE CANTIDADES: lo recibido aumenta cuando se entrega una donación
  * compatible a la entidad (EntidadBeneficiaria.recibirDonacion). Las necesidades
  * satisfechas dejan de sumar puntaje en el matching.
+ *
+ * Entrega 7: las cantidades son decimales (12,5 litros de leche), migración V8.
+ * Se comparan con compareTo: con BigDecimal, equals distingue 30 de 30.00.
  */
 @Entity
 @Table(name = "necesidad", indexes = @Index(name = "idx_necesidad_campania", columnList = "campania_id"))
@@ -60,11 +64,11 @@ public abstract class Necesidad {
     @Column(name = "fecha_registro")
     protected LocalDate fechaRegistro;
 
-    @Column(name = "cantidad_objetivo")
-    protected int cantidadObjetivo;
+    @Column(name = "cantidad_objetivo", precision = 12, scale = 2)
+    protected BigDecimal cantidadObjetivo;
 
-    @Column(name = "cantidad_recibida")
-    protected int cantidadRecibida;
+    @Column(name = "cantidad_recibida", precision = 12, scale = 2)
+    protected BigDecimal cantidadRecibida = BigDecimal.ZERO;
 
     /** Entrega 6: en qué se mide la cantidad (kg, unidades, litros…). Opcional. */
     @Column(name = "unidad", length = 30)
@@ -73,7 +77,8 @@ public abstract class Necesidad {
     public abstract TipoNecesidad tipo();
 
     /** Datos que se pueden editar (PUT): no incluyen lo recibido ni el período en curso. */
-    public void actualizarDatos(String nombre, String descripcion, int cantidadObjetivo, Subcategoria subcategoria) {
+    public void actualizarDatos(String nombre, String descripcion, BigDecimal cantidadObjetivo,
+                                Subcategoria subcategoria) {
         this.nombre = nombre;
         this.descripcion = descripcion;
         this.cantidadObjetivo = cantidadObjetivo;
@@ -81,22 +86,31 @@ public abstract class Necesidad {
     }
 
     /** Suma lo recibido en esa fecha (la recurrente, antes, pasa al período que corresponda). */
-    public void recibir(int cantidad, LocalDate fecha) {
-        this.cantidadRecibida += cantidad;
+    public void recibir(BigDecimal cantidad, LocalDate fecha) {
+        this.cantidadRecibida = recibida().add(cantidad);
     }
 
     /** Lo que falta para el objetivo a esa fecha; 0 si ya se alcanzó. */
-    public int faltanteAl(LocalDate fecha) {
-        return Math.max(0, cantidadObjetivo - cantidadRecibidaAl(fecha));
+    public BigDecimal faltanteAl(LocalDate fecha) {
+        return objetivo().subtract(cantidadRecibidaAl(fecha)).max(BigDecimal.ZERO);
     }
 
     /** Lo recibido que cuenta a esa fecha (en la recurrente, solo lo del período vigente). */
-    public int cantidadRecibidaAl(LocalDate fecha) {
-        return cantidadRecibida;
+    public BigDecimal cantidadRecibidaAl(LocalDate fecha) {
+        return recibida();
     }
 
     public boolean estaSatisfechaAl(LocalDate fecha) {
-        return cantidadRecibidaAl(fecha) >= cantidadObjetivo;
+        return cantidadRecibidaAl(fecha).compareTo(objetivo()) >= 0;
+    }
+
+    /** Lo recibido, con cero si nunca se cargó (filas viejas o una necesidad recién armada). */
+    protected BigDecimal recibida() {
+        return cantidadRecibida == null ? BigDecimal.ZERO : cantidadRecibida;
+    }
+
+    private BigDecimal objetivo() {
+        return cantidadObjetivo == null ? BigDecimal.ZERO : cantidadObjetivo;
     }
 
     /**

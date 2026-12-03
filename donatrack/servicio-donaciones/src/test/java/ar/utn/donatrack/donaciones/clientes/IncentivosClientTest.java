@@ -14,6 +14,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -43,7 +44,7 @@ class IncentivosClientTest {
         donacion.setIdDonante(UUID.randomUUID());
         donacion.setFechaDonacion(LocalDateTime.of(2026, 1, 10, 9, 0));
         donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("arroz"))
-                .descripcion("arroz").cantidad(3).unidad("kg").build());
+                .descripcion("arroz").cantidad(BigDecimal.valueOf(3)).unidad("kg").build());
 
         cliente.notificarDonacionExitosa(donacion, "Ana P.", "ana@mail.com", "WHATSAPP", LocalDateTime.of(2026, 3, 15, 14, 30));
 
@@ -52,10 +53,27 @@ class IncentivosClientTest {
         assertThat(solicitud.fecha()).isEqualTo(LocalDateTime.of(2026, 3, 15, 14, 30));
         assertThat(solicitud.destinatario()).isEqualTo("ana@mail.com");
         assertThat(solicitud.medio()).isEqualTo("WHATSAPP");
-        assertThat(solicitud.cantidadBienes()).isEqualTo(3);
+        // Es un bien (3 kg de arroz), igual que lo que se manda al registrar: no la suma de los kilos.
+        assertThat(solicitud.cantidadBienes()).isEqualTo(1);
         assertThat(solicitud.categoriasDonadas()).containsExactly("arroz");
         // Entrega 6: el nombre que muestra el podio de Incentivos.
         assertThat(solicitud.nombreVisible()).isEqualTo("Ana P.");
+    }
+
+    @Test
+    @DisplayName("Al entregar se informa cuántos bienes tiene la donación, aunque se midan en kilos con decimales")
+    void donacionExitosaCuentaBienes() {
+        Donacion donacion = new Donacion();
+        donacion.setIdDonante(UUID.randomUUID());
+        donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("harina"))
+                .descripcion("harina").cantidad(new BigDecimal("80")).unidad("kg").build());
+        donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("azúcar"))
+                .descripcion("azúcar").cantidad(new BigDecimal("4.5")).unidad("kg").build());
+
+        cliente.notificarDonacionExitosa(donacion, "Ana P.", "ana@mail.com", "EMAIL", LocalDateTime.of(2026, 3, 15, 14, 30));
+
+        verify(salida).encolar(eq(Destinos.INCENTIVOS_DONACION_EXITOSA), contenido.capture());
+        assertThat(((IncentivosClient.SolicitudIncentivo) contenido.getValue()).cantidadBienes()).isEqualTo(2);
     }
 
     @Test

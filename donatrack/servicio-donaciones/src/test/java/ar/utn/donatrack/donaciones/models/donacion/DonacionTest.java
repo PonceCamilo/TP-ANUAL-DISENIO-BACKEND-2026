@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -53,12 +54,12 @@ class DonacionTest {
 
         private Bien generico(String subcategoria) {
             return BienGenerico.builder().subcategoria(new Subcategoria(subcategoria))
-                    .descripcion("bien").cantidad(1).unidad("kg").build();
+                    .descripcion("bien").cantidad(BigDecimal.valueOf(1)).unidad("kg").build();
         }
 
         private Bien perecedero(String subcategoria, LocalDate vence) {
             return BienPerecible.builder().subcategoria(new Subcategoria(subcategoria))
-                    .descripcion("bien").cantidad(1).unidad("kg").fechaVencimiento(vence).build();
+                    .descripcion("bien").cantidad(BigDecimal.valueOf(1)).unidad("kg").fechaVencimiento(vence).build();
         }
 
         @Test
@@ -136,7 +137,7 @@ class DonacionTest {
         @DisplayName("Detecta un perecedero vencido antes de la fecha; vencer ese mismo día no cuenta")
         void detectaVencidos() {
             donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
-                    .descripcion("arroz").cantidad(1).unidad("kg").fechaVencimiento(LocalDate.of(2026, 5, 10)).build());
+                    .descripcion("arroz").cantidad(BigDecimal.valueOf(1)).unidad("kg").fechaVencimiento(LocalDate.of(2026, 5, 10)).build());
 
             assertThat(donacion.tieneBienesVencidosAl(LocalDate.of(2026, 5, 11))).isTrue();
             assertThat(donacion.tieneBienesVencidosAl(LocalDate.of(2026, 5, 10))).isFalse();
@@ -146,7 +147,7 @@ class DonacionTest {
         @DisplayName("Los bienes que no vencen nunca cuentan como vencidos")
         void noPerecederos() {
             donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("arroz"))
-                    .descripcion("arroz").cantidad(1).unidad("kg").build());
+                    .descripcion("arroz").cantidad(BigDecimal.valueOf(1)).unidad("kg").build());
 
             assertThat(donacion.tieneBienesVencidosAl(LocalDate.of(2099, 1, 1))).isFalse();
         }

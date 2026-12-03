@@ -5,15 +5,17 @@ import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 /**
@@ -25,6 +27,9 @@ import java.time.LocalDate;
  * esNuevo. Se puede mandar "tipo", pero tiene que ser el de la categoría. Antes el
  * tipo se deducía del dato presente, y un alimento sin fecha quedaba guardado como
  * "alimento nuevo" o un mueble con fecha como "mueble perecedero".
+ *
+ * La cantidad lleva decimales solo si se mide en kilos o litros (4,5 kg), con
+ * hasta 2; en unidades tiene que ser entera: 3,4 mesas responde 400.
  */
 @Getter
 @Setter
@@ -42,8 +47,9 @@ public class BienRequestDTO {
     @Pattern(regexp = "https?://\\S+", message = "La foto tiene que ser una URL que empiece con http:// o https://")
     private String foto;
     @NotNull(message = "La cantidad es obligatoria")
-    @Positive
-    private Integer cantidad;
+    @DecimalMin(value = "0", inclusive = false, message = "La cantidad tiene que ser mayor que 0")
+    @Digits(integer = 10, fraction = 2, message = "La cantidad admite hasta 2 decimales")
+    private BigDecimal cantidad;
     @NotBlank
     private String unidad;
     private Boolean esNuevo;
@@ -90,6 +96,18 @@ public class BienRequestDTO {
     public boolean isUnidadAcordeALaCategoria() {
         return subcategoria == null || subcategoria.isBlank() || unidad == null || unidad.isBlank()
                 || Categoria.de(subcategoria).admite(unidad);
+    }
+
+    /**
+     * Lo que se mide en unidades se cuenta con números enteros: no hay 3,4 mesas ni
+     * 2,5 camperas. Kilos y litros sí admiten decimales. Sin cantidad o sin unidad
+     * no se evalúa (de eso se ocupan @NotNull y @NotBlank).
+     */
+    @JsonIgnore
+    @AssertTrue(message = "la cantidad tiene que ser un número entero: solo los kilos y los litros llevan decimales")
+    public boolean isCantidadEnteraSiSeMideEnUnidades() {
+        return cantidad == null || unidad == null || unidad.isBlank()
+                || Categoria.Unidades.aceptaCantidad(unidad, cantidad);
     }
 
     /**

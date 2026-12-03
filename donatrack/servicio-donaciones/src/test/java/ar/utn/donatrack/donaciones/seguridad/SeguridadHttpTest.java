@@ -46,6 +46,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -133,7 +134,7 @@ class SeguridadHttpTest {
         BienRequestDTO bien = new BienRequestDTO();
         bien.setSubcategoria("arroz");
         bien.setDescripcion("Arroz largo fino");
-        bien.setCantidad(10);
+        bien.setCantidad(BigDecimal.valueOf(10));
         bien.setUnidad("kg");
         bien.setFechaVencimiento(LocalDate.now().plusYears(1));
         return objectMapper.writeValueAsString(new DonacionRequestDTO(donante, "Colecta de alimentos", List.of(bien)));

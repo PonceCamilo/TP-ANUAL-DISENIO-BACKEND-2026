@@ -20,6 +20,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,14 +46,14 @@ class EntidadesBeneficiariasRepositoryTest {
         UUID idEntidad = UUID.randomUUID();
         NecesidadRecurrente fideos = new NecesidadRecurrente();
         fideos.setNombre("Fideos secos");
-        fideos.setCantidadObjetivo(100);
+        fideos.setCantidadObjetivo(BigDecimal.valueOf(100));
         fideos.setPeriodo(Periodicidad.SEMANAL);
         fideos.setFechaInicioPeriodo(LocalDate.of(2026, 10, 20));
         fideos.setFechaRegistro(LocalDate.of(2026, 10, 20));
         NecesidadExtraordinaria sillas = new NecesidadExtraordinaria();
         sillas.setNombre("Sillas");
         sillas.setSubcategoria(new Subcategoria("Sillas"));
-        sillas.setCantidadObjetivo(30);
+        sillas.setCantidadObjetivo(BigDecimal.valueOf(30));
         sillas.setFechaRegistro(LocalDate.of(2026, 10, 21));
 
         Campania campania = new Campania();

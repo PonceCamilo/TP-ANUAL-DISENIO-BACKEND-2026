@@ -3,6 +3,7 @@ package ar.utn.donatrack.donaciones.dtos.response.publico;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -23,9 +24,9 @@ public class EntidadPublicaDTO {
         private final String nombre;
         private final String descripcion;
         private final String subcategoria;
-        private final int cantidadObjetivo;
+        private final BigDecimal cantidadObjetivo;
         private final String unidad;
-        private final int cantidadRecibida;
+        private final BigDecimal cantidadRecibida;
         private final String campania;
         private final LocalDate finDeCampania;
     }

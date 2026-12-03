@@ -1,8 +1,10 @@
 package ar.utn.donatrack.donaciones.models.categoria;
 
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
+import ar.utn.donatrack.donaciones.util.Cantidades;
 import ar.utn.donatrack.donaciones.util.NormalizadorTexto;
 
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -148,6 +150,20 @@ public enum Categoria {
         public static String canonica(String unidad) {
             String normalizada = NormalizadorTexto.normalizar(unidad);
             return SINONIMOS.getOrDefault(normalizada, normalizada);
+        }
+
+        /**
+         * Kilos y litros se pueden fraccionar (4,5 kg); las unidades no (no hay 3,4 mesas). Sin unidad, o con una
+         * que no se conoce, se toma como unidades.
+         */
+        public static boolean admiteDecimales(String unidad) {
+            String canonica = canonica(unidad);
+            return KG.equals(canonica) || LITROS.equals(canonica);
+        }
+
+        /** Si esa cantidad se puede expresar en esa unidad: con decimales solo en kilos o litros. */
+        public static boolean aceptaCantidad(String unidad, BigDecimal cantidad) {
+            return admiteDecimales(unidad) || Cantidades.esEntera(cantidad);
         }
     }
 }

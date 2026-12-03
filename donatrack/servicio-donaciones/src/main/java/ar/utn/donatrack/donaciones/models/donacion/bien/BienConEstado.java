@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 /**
@@ -43,7 +44,7 @@ public class BienConEstado extends Bien {
 
     /** Entrega 6: el mismo bien con otra cantidad, para dividir una donación. */
     @Override
-    public Bien copiaCon(int cantidad) {
+    public Bien copiaCon(BigDecimal cantidad) {
         return BienConEstado.builder()
                 .subcategoria(subcategoria)
                 .descripcion(descripcion)

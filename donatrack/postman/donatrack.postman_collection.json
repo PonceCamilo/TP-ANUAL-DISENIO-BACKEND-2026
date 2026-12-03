@@ -1246,7 +1246,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"tipo\": \"RECURRENTE\",\n  \"nombre\": \"Leche mensual\",\n  \"descripcion\": \"Necesidad mensual de leche larga vida\",\n  \"cantidadObjetivo\": 12,\n  \"periodo\": \"MENSUAL\"\n}",
+                  "raw": "{\n  \"tipo\": \"RECURRENTE\",\n  \"nombre\": \"Leche mensual\",\n  \"descripcion\": \"Necesidad mensual de leche larga vida\",\n  \"subcategoria\": \"Leche\",\n  \"unidad\": \"litros\",\n  \"cantidadObjetivo\": 12.5,\n  \"periodo\": \"MENSUAL\"\n}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -1462,7 +1462,7 @@
                 "description": "",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"Donacion demo integrada\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"https://ejemplo.com/fideos.png\",\n      \"cantidad\": 1,\n      \"unidad\": \"kg\",\n      \"fechaVencimiento\": \"2099-12-31\"\n    }\n  ]\n}",
+                  "raw": "{\n  \"idDonante\": \"{{donanteId}}\",\n  \"descripcion\": \"Donacion demo integrada\",\n  \"bienes\": [\n    {\n      \"subcategoria\": \"Alimentos\",\n      \"descripcion\": \"Fideos secos\",\n      \"foto\": \"https://ejemplo.com/fideos.png\",\n      \"cantidad\": 4.5,\n      \"unidad\": \"kg\",\n      \"fechaVencimiento\": \"2099-12-31\"\n    }\n  ]\n}",
                   "options": {
                     "raw": {
                       "language": "json"

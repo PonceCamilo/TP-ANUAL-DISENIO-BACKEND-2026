@@ -7,6 +7,8 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
+import java.math.BigDecimal;
+
 /**
  * Bien sin atributos extra: ni vence ni interesa su estado.
  * Todos los genéricos de una misma subcategoría van juntos en una sola donación.
@@ -32,7 +34,7 @@ public class BienGenerico extends Bien {
 
     /** Entrega 6: el mismo bien con otra cantidad, para dividir una donación. */
     @Override
-    public Bien copiaCon(int cantidad) {
+    public Bien copiaCon(BigDecimal cantidad) {
         return BienGenerico.builder()
                 .subcategoria(subcategoria)
                 .descripcion(descripcion)

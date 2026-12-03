@@ -427,6 +427,33 @@ La categoría **se deduce** de la subcategoría: no se guarda y no hace falta mi
 
 **Justificación.** La regla vive en el mismo catálogo que ya decide la unidad, así que el front y el back preguntan lo mismo. Las donaciones ya guardadas no cambian: el tipo se guarda en `tipo_bien` y la regla solo se aplica a las nuevas.
 
+## 14. Cantidades con decimales
+
+**Problema.** Las cantidades eran enteras, así que no se podían donar 4,5 kg de harina ni pedir 12,5 litros de leche: el formulario rechazaba el número o había que redondear lo que la persona quiso decir.
+
+**Decisión.** En kilos y litros se aceptan hasta 2 decimales; en unidades, solo enteros (no hay 3,4 mesas). Vale al donar, al registrar necesidades y al repartir una donación, y toda cantidad tiene que ser mayor que cero.
+
+| Capa | Qué cambia |
+|---|---|
+| Base (migración V8) | `bien.cantidad`, `necesidad.cantidad_objetivo` y `necesidad.cantidad_recibida` pasan de `integer` a `numeric(12,2)`; los datos se convierten sin pérdida. `entidad_recepcion_diaria.cantidad` no cambia: cuenta donaciones, no kilos |
+| Modelo | `Bien`, `Necesidad` y `NecesidadRecurrente` usan `BigDecimal`; `Donacion.cantidadTotal()`, `dividir(...)`, `EntidadBeneficiaria.recibirDonacion(...)` y el evento `DonacionEntregada` también. Se compara con `compareTo` |
+| Entrada | `@DecimalMin` (mayor que 0) y `@Digits(integer = 10, fraction = 2)` en `BienRequestDTO`, `NecesidadRequestDTO` y `DivisionRequestDTO`; `isCantidadEnteraSiSeMideEnUnidades` responde 400 a 2,5 camperas. Una necesidad sin unidad se toma como de unidades |
+| Dominio | `Donacion.dividir` no separa 1,5 sillas ni más de 2 decimales, aunque se llame sin pasar por el DTO |
+| Salida | Las respuestas devuelven la cantidad sin ceros de más (`20`, `4.5`), y el resumen para avisos y Logística la escribe como en Argentina ("4,5 kg de harina") |
+
+La regla de qué unidad admite decimales está en `Categoria.Unidades.admiteDecimales`, y las operaciones sobre el número en `util.Cantidades`.
+
+**Incentivos.** Su campo `cantidadBienes` es entero en todo su servicio y sirve para la misión "donar diez bienes en una única donación". Donaciones le mandaba dos cosas distintas en ese campo: al registrar, la cantidad de bienes de la carga; al entregar, la suma de las cantidades (80 kg de harina contaban como 80 bienes), que con decimales ni siquiera sería entera. Ahora, al entregar se manda lo mismo que al registrar: `donacion.getBienes().size()`. El contrato no cambia, no hay que redondear nada, y ninguna métrica de Incentivos cambia, porque solo usa el valor del registro.
+
+**Alternativas.**
+
+- Guardar gramos o mililitros como enteros: cambia el significado de todos los datos guardados, de las necesidades y de lo que se muestra.
+- Dejar enteros y redondear: se pierde lo que el donante quiso decir.
+- `double`: tiene errores de redondeo (0,1 + 0,2 no da 0,3), y al sumar lo recibido por una necesidad se acumulan.
+- Pasar Incentivos a decimales: toca el contrato, la base y las misiones de otro servicio por un valor que no usa.
+
+**Justificación.** `BigDecimal` con escala 2 representa exactamente lo que se escribe en el formulario, y la regla de los enteros vive en el back, que es la única puerta de entrada: la base acepta decimales en cualquier columna porque la unidad es texto y no la conoce.
+
 ---
 
 ## Anexo: filas para la hoja "Justificaciones diseño tp anual" (pestaña ENTREGA 5)
