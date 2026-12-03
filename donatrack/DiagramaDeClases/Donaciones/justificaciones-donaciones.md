@@ -372,13 +372,14 @@ Donaciones no implementa ninguno. El entregable pide "un Web Service utilizando 
 
 **Problema.** La subcategoría es texto libre. El filtro de donaciones ofrecía cada texto cargado alguna vez ("Arroz", "arroz ", "Alimentos"…), así que no era coherente. Además se podía registrar "5 litros de remeras".
 
-**Decisión.** Hay un catálogo fijo de categorías (enum `Categoria`: ALIMENTOS, BEBIDAS, ROPA, UTILES_ESCOLARES, HIGIENE, JUGUETES, MUEBLES y OTROS). Cada categoría tiene sus subcategorías conocidas (normalizadas como `Subcategoria.tipoNormalizado`) y las unidades que admite:
+**Decisión.** Hay un catálogo fijo de categorías (enum `Categoria`: ALIMENTOS, BEBIDAS, MEDICAMENTOS, ROPA, UTILES_ESCOLARES, HIGIENE, JUGUETES, MUEBLES y OTROS). Cada categoría tiene sus subcategorías conocidas (normalizadas como `Subcategoria.tipoNormalizado`) y las unidades que admite:
 
 - alimentos en kg;
 - bebidas y otros líquidos en litros;
-- ropa, juguetes y muebles en unidades;
-- útiles e higiene en unidades o cajas;
-- OTROS acepta todas.
+- ropa, juguetes, muebles, útiles, higiene y medicamentos en unidades;
+- OTROS acepta las tres.
+
+Las cajas se quitaron en la sección 13.
 
 La categoría **se deduce** de la subcategoría: no se guarda y no hace falta migración. Lo que no está en el catálogo cae en OTROS.
 
@@ -396,6 +397,35 @@ La categoría **se deduce** de la subcategoría: no se guarda y no hace falta mi
 **Justificación.** Agrupar y filtrar por categoría no toca el modelo ni el algoritmo de matching. La agrupación por categoría con su subtipo es solo de presentación, porque cada respuesta ya trae `categoria`.
 
 **Límite.** El front tiene una copia del catálogo (`Categorias`) para armar los formularios sin pedirlo en cada pantalla. Si quedara vieja, el back igual rechaza con su propio mensaje.
+
+---
+
+## 13. La categoría define el tipo de bien
+
+**Problema.** El tipo de bien (`TipoBien`: PERECIBLE, CON_ESTADO o GENERICO) se deducía del dato que llegara: con `fechaVencimiento` era perecedero, con `esNuevo` era un bien con estado. Así se podía registrar un "alimento nuevo" (un alimento sin fecha) o un "mueble perecedero", y el formulario preguntaba nuevo/usado para la comida. Además, "2 cajas" de útiles se sumaba como 2 a una necesidad de 100 unidades, porque al entregar la cantidad se imputa sin mirar la unidad (`EntidadBeneficiaria.recibirDonacion`).
+
+**Decisión.** Cada `Categoria` dice qué tipo de bien es:
+
+| Categoría | Tipo | Dato propio | Unidad |
+|---|---|---|---|
+| Alimentos, Bebidas | PERECIBLE | fecha de vencimiento (obligatoria) | kg, litros |
+| Medicamentos (nueva) | PERECIBLE | fecha de vencimiento (obligatoria) | unidades |
+| Ropa, Muebles, Juguetes, Útiles | CON_ESTADO | nuevo/usado | unidades |
+| Higiene | GENERICO | ninguno (solo productos sin abrir) | unidades |
+| Otros | CON_ESTADO | nuevo/usado | unidades, kg o litros |
+
+- `BienRequestDTO.tipoResuelto()` devuelve el tipo de la categoría si no se indica `tipo`; `isTipoAcordeALaCategoria` rechaza con 400 un tipo explícito distinto, e `isDatosCoherentesConElTipo` exige el dato propio y ninguno ajeno.
+- Se quitan las cajas: sin ellas, toda categoría salvo OTROS se mide en una sola unidad.
+- `GET /publico/categorias` publica también `tipoDeBien`.
+
+**Alternativas.**
+
+- Seguir deduciendo el tipo del dato presente: es el problema.
+- Validar solo en el front: Swagger o Postman seguirían cargando alimentos nuevos.
+- Higiene con nuevo/usado: un jabón usado no se dona; preguntarlo invita a cargar algo que se rechaza.
+- Cajas con "unidades por caja": agrega un dato que casi nadie conoce al donar, para un caso que se resuelve contando unidades.
+
+**Justificación.** La regla vive en el mismo catálogo que ya decide la unidad, así que el front y el back preguntan lo mismo. Las donaciones ya guardadas no cambian: el tipo se guarda en `tipo_bien` y la regla solo se aplica a las nuevas.
 
 ---
 

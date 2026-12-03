@@ -355,7 +355,7 @@ class MedicionConsultasTest {
                   {"subcategoria": "Arroz", "descripcion": "Arroz", "cantidad": 2, "unidad": "kg", "fechaVencimiento": "2030-01-01"},
                   {"subcategoria": "Arroz", "descripcion": "Arroz", "cantidad": 3, "unidad": "kg", "fechaVencimiento": "2030-01-01"},
                   {"subcategoria": "Sillas", "descripcion": "Silla", "cantidad": 4, "unidad": "unidades", "esNuevo": false},
-                  {"subcategoria": "Frazadas", "descripcion": "Frazada", "cantidad": 6, "unidad": "unidades"}
+                  {"subcategoria": "Frazadas", "descripcion": "Frazada", "cantidad": 6, "unidad": "unidades", "esNuevo": true}
                 ]}""".formatted(idsDonantes.getFirst());
         long sentencias = medir("POST /donaciones (4 bienes)", () ->
                 mvc.perform(post("/donaciones").contentType(MediaType.APPLICATION_JSON).content(cuerpo))

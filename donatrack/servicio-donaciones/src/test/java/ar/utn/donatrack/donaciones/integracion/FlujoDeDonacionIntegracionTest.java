@@ -106,7 +106,7 @@ class FlujoDeDonacionIntegracionTest {
     private UUID registrarDonacion(UUID idDonante) throws Exception {
         String cuerpo = """
                 {"idDonante":"%s","descripcion":"Colecta",
-                 "bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg"}]}
+                 "bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg","fechaVencimiento":"2099-12-31"}]}
                 """.formatted(idDonante);
         return UUID.fromString(enviar(post("/donaciones").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
                 .get(0).get("id").asText());

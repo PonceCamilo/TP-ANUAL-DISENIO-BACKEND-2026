@@ -19,12 +19,12 @@ import java.time.LocalDate;
 /**
  * Un bien de una carga de donación.
  *
- * El tipo se puede indicar explicitamente en "tipo" (PERECIBLE, CON_ESTADO o
- * GENERICO). Si no se indica, se deduce como siempre: con fechaVencimiento es
- * perecedero, con esNuevo es un bien con estado y sin ninguno de los dos es
- * genérico. Lo que ya no se acepta es la combinación ambigua: antes, un bien con
- * fechaVencimiento y esNuevo a la vez se tomaba como perecedero y esNuevo se
- * descartaba sin avisar.
+ * El tipo (PERECIBLE, CON_ESTADO o GENERICO) lo define la categoría de la
+ * subcategoría (ver Categoria): los alimentos, las bebidas y los medicamentos
+ * llevan fechaVencimiento, la higiene no lleva ningún dato propio y el resto lleva
+ * esNuevo. Se puede mandar "tipo", pero tiene que ser el de la categoría. Antes el
+ * tipo se deducía del dato presente, y un alimento sin fecha quedaba guardado como
+ * "alimento nuevo" o un mueble con fecha como "mueble perecedero".
  */
 @Getter
 @Setter
@@ -49,16 +49,22 @@ public class BienRequestDTO {
     private Boolean esNuevo;
     private LocalDate fechaVencimiento;
 
-    /** El tipo indicado o, si no se indicó, el que se deduce de los campos presentes. */
+    /** El tipo indicado o, si no se indicó, el de la categoría de la subcategoría. */
     @JsonIgnore
     public TipoBien tipoResuelto() {
-        if (tipo != null) {
-            return tipo;
-        }
-        if (fechaVencimiento != null) {
-            return TipoBien.PERECIBLE;
-        }
-        return esNuevo != null ? TipoBien.CON_ESTADO : TipoBien.GENERICO;
+        return tipo != null ? tipo : Categoria.de(subcategoria).getTipoDeBien();
+    }
+
+    /**
+     * Si se indica el tipo, tiene que ser el de la categoría: no hay alimentos con
+     * estado ni muebles perecederos. Sin subcategoría no se evalúa (@NotBlank).
+     */
+    @JsonIgnore
+    @AssertTrue(message = "el tipo de bien no corresponde a lo que se dona: los alimentos, las bebidas y los "
+            + "medicamentos son PERECIBLE, la higiene es GENERICO y el resto es CON_ESTADO")
+    public boolean isTipoAcordeALaCategoria() {
+        return tipo == null || subcategoria == null || subcategoria.isBlank()
+                || tipo == Categoria.de(subcategoria).getTipoDeBien();
     }
 
     /**
@@ -79,8 +85,8 @@ public class BienRequestDTO {
      */
     @JsonIgnore
     @AssertTrue(message = "la unidad no corresponde a lo que se dona: los alimentos van en kg, las bebidas y "
-            + "otros líquidos en litros, la ropa, los juguetes y los muebles en unidades, y los útiles y la "
-            + "higiene en unidades o cajas")
+            + "otros líquidos en litros, y la ropa, los muebles, los juguetes, los útiles, la higiene y los "
+            + "medicamentos en unidades")
     public boolean isUnidadAcordeALaCategoria() {
         return subcategoria == null || subcategoria.isBlank() || unidad == null || unidad.isBlank()
                 || Categoria.de(subcategoria).admite(unidad);
@@ -88,12 +94,15 @@ public class BienRequestDTO {
 
     /**
      * Cada tipo trae exactamente su dato propio: el perecedero la fecha de
-     * vencimiento, el bien con estado si es nuevo, y el genérico ninguno.
+     * vencimiento (obligatoria), el bien con estado si es nuevo, y el genérico
+     * ninguno. Como el tipo sale de la categoría, un alimento sin fecha o con
+     * esNuevo no pasa.
      */
     @JsonIgnore
-    @AssertTrue(message = "la combinación de datos no corresponde al tipo de bien: un perecedero lleva "
-            + "fechaVencimiento, un bien con estado lleva esNuevo y un genérico ninguno de los dos "
-            + "(si se mandan los dos, hay que indicar el tipo y solo el dato que le corresponde)")
+    @AssertTrue(message = "los datos no corresponden a lo que se dona: los alimentos, las bebidas y los "
+            + "medicamentos llevan fechaVencimiento (y no esNuevo); la higiene no lleva ni fechaVencimiento ni "
+            + "esNuevo; la ropa, los muebles, los juguetes, los útiles y lo demás llevan esNuevo (y no "
+            + "fechaVencimiento)")
     public boolean isDatosCoherentesConElTipo() {
         return switch (tipoResuelto()) {
             case PERECIBLE -> fechaVencimiento != null && esNuevo == null;

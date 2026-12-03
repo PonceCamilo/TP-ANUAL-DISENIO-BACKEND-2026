@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.models.categoria;
 
+import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
 import ar.utn.donatrack.donaciones.util.NormalizadorTexto;
 
 import java.util.Arrays;
@@ -16,48 +17,63 @@ import java.util.stream.Stream;
  * La subcategoría sigue siendo texto libre (es lo que cruza el matching contra las
  * necesidades); la categoría se DEDUCE de ella con este catálogo y no se guarda. Así
  * no hace falta migrar datos: una subcategoría que no está en ninguna lista cae en
- * OTROS. Sirve para dos cosas:
+ * OTROS. Sirve para tres cosas:
  *
  *   - Que la unidad tenga sentido: los alimentos en kilos, las bebidas y otros
  *     líquidos en litros, la ropa en unidades. "5 litros de remeras" se rechaza.
+ *   - Que cada bien traiga el dato que le corresponde: los alimentos, las bebidas y
+ *     los medicamentos son perecederos (llevan fecha de vencimiento), la higiene es
+ *     genérica (solo productos sin abrir: no se pregunta si es nuevo) y el resto
+ *     lleva si es nuevo o usado. Antes el tipo se deducía del dato que viniera, y
+ *     así se podía registrar un "alimento nuevo" o un "mueble perecedero".
  *   - Filtrar donaciones por categoría (comestibles, ropa, útiles…) en lugar de por
  *     cada subcategoría que alguna vez se escribió.
+ *
+ * No hay cajas: al entregar, la cantidad se suma a las necesidades de la entidad
+ * sin mirar la unidad, y "2 cajas" no dice cuántas unidades trae.
  *
  * Las subcategorías conocidas se comparan normalizadas (sin acentos ni mayúsculas),
  * igual que Subcategoria.
  */
 public enum Categoria {
 
-    ALIMENTOS("Alimentos", List.of(Unidades.KG),
+    ALIMENTOS("Alimentos", TipoBien.PERECIBLE, List.of(Unidades.KG),
             "alimentos", "alimento", "alimentos no perecederos", "comida", "mercaderia", "arroz", "fideos",
             "fideos secos", "harina", "azucar", "yerba", "legumbres", "lentejas", "porotos", "polenta",
             "conservas", "enlatados", "galletitas", "cereales", "carne", "verduras", "frutas"),
-    BEBIDAS("Bebidas y líquidos", List.of(Unidades.LITROS),
+    BEBIDAS("Bebidas y líquidos", TipoBien.PERECIBLE, List.of(Unidades.LITROS),
             "bebidas", "bebida", "liquidos", "agua", "leche", "aceite", "jugo", "jugos", "gaseosa", "gaseosas"),
-    ROPA("Ropa y abrigo", List.of(Unidades.UNIDADES),
+    MEDICAMENTOS("Medicamentos", TipoBien.PERECIBLE, List.of(Unidades.UNIDADES),
+            "medicamentos", "medicamento", "remedios"),
+    ROPA("Ropa y abrigo", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
             "abrigo", "ropa", "ropa de abrigo", "vestimenta", "prendas", "remeras", "pantalones", "camperas",
             "buzos", "medias", "calzado", "zapatillas", "frazadas", "mantas", "ropa de cama"),
-    UTILES_ESCOLARES("Útiles escolares", List.of(Unidades.UNIDADES, Unidades.CAJAS),
+    UTILES_ESCOLARES("Útiles escolares", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
             "utiles escolares", "utiles", "cuadernos", "lapices", "mochilas", "libros"),
-    HIGIENE("Higiene personal", List.of(Unidades.UNIDADES, Unidades.CAJAS),
+    HIGIENE("Higiene personal", TipoBien.GENERICO, List.of(Unidades.UNIDADES),
             "higiene personal", "higiene", "jabon", "shampoo", "pasta dental", "panales", "toallitas", "limpieza"),
-    JUGUETES("Juguetes", List.of(Unidades.UNIDADES),
+    JUGUETES("Juguetes", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
             "juguetes", "juegos", "pelotas", "munecos"),
-    MUEBLES("Muebles", List.of(Unidades.UNIDADES),
+    MUEBLES("Muebles", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
             "muebles", "mobiliario", "sillas", "mesas", "camas", "colchones", "armarios"),
-    /** Lo que no está en ninguna lista. Como no se sabe qué es, acepta cualquier unidad del sistema. */
-    OTROS("Otros", Unidades.TODAS);
+    /**
+     * Lo que no está en ninguna lista. Como no se sabe qué es, acepta cualquier unidad
+     * del sistema y pregunta si es nuevo o usado.
+     */
+    OTROS("Otros", TipoBien.CON_ESTADO, Unidades.TODAS);
 
     private static final Map<String, Categoria> POR_SUBCATEGORIA = Arrays.stream(values())
             .flatMap(categoria -> categoria.subcategorias.stream().map(sub -> Map.entry(sub, categoria)))
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
 
     private final String nombre;
+    private final TipoBien tipoDeBien;
     private final List<String> unidades;
     private final Set<String> subcategorias;
 
-    Categoria(String nombre, List<String> unidades, String... subcategorias) {
+    Categoria(String nombre, TipoBien tipoDeBien, List<String> unidades, String... subcategorias) {
         this.nombre = nombre;
+        this.tipoDeBien = tipoDeBien;
         this.unidades = List.copyOf(unidades);
         this.subcategorias = Stream.of(subcategorias).map(NormalizadorTexto::normalizar)
                 .collect(Collectors.toUnmodifiableSet());
@@ -67,7 +83,12 @@ public enum Categoria {
         return nombre;
     }
 
-    /** Las unidades que admite, en su forma canónica (kg, litros, unidades, cajas). */
+    /** Qué tipo de bien es todo lo de esta categoría: define qué dato propio lleva cada bien. */
+    public TipoBien getTipoDeBien() {
+        return tipoDeBien;
+    }
+
+    /** Las unidades que admite, en su forma canónica (kg, litros, unidades). */
     public List<String> getUnidades() {
         return unidades;
     }
@@ -110,8 +131,7 @@ public enum Categoria {
         public static final String KG = "kg";
         public static final String LITROS = "litros";
         public static final String UNIDADES = "unidades";
-        public static final String CAJAS = "cajas";
-        static final List<String> TODAS = List.of(UNIDADES, KG, LITROS, CAJAS);
+        static final List<String> TODAS = List.of(UNIDADES, KG, LITROS);
 
         private static final Map<String, String> SINONIMOS = Map.ofEntries(
                 Map.entry("kg", KG), Map.entry("kgs", KG), Map.entry("kilo", KG), Map.entry("kilos", KG),
@@ -119,8 +139,7 @@ public enum Categoria {
                 Map.entry("l", LITROS), Map.entry("lt", LITROS), Map.entry("lts", LITROS),
                 Map.entry("litro", LITROS), Map.entry("litros", LITROS),
                 Map.entry("u", UNIDADES), Map.entry("un", UNIDADES), Map.entry("unidad", UNIDADES),
-                Map.entry("unidades", UNIDADES),
-                Map.entry("caja", CAJAS), Map.entry("cajas", CAJAS));
+                Map.entry("unidades", UNIDADES));
 
         private Unidades() {
         }

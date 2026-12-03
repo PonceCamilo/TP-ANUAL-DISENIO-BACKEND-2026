@@ -135,6 +135,7 @@ class SeguridadHttpTest {
         bien.setDescripcion("Arroz largo fino");
         bien.setCantidad(10);
         bien.setUnidad("kg");
+        bien.setFechaVencimiento(LocalDate.now().plusYears(1));
         return objectMapper.writeValueAsString(new DonacionRequestDTO(donante, "Colecta de alimentos", List.of(bien)));
     }
 

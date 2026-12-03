@@ -27,8 +27,9 @@ import ar.utn.donatrack.donaciones.exceptions.personasExceptions.PersonaDonanteN
 import ar.utn.donatrack.donaciones.mappers.DonacionMapper;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
-import ar.utn.donatrack.donaciones.models.donacion.bien.BienGenerico;
+import ar.utn.donatrack.donaciones.models.donacion.bien.BienPerecible;
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
+import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import ar.utn.donatrack.donaciones.dtos.response.EnvioLogisticaResponseDTO;
 import ar.utn.donatrack.donaciones.exceptions.logisticaExceptions.DonacionNoDespachableException;
 import ar.utn.donatrack.donaciones.exceptions.logisticaExceptions.LogisticaNoDisponibleException;
@@ -44,6 +45,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -118,12 +120,16 @@ class DonacionesControllerTest {
     }
 
     /** Cuerpo válido para registrar una donación de un bien genérico. */
+    /** Siempre en el futuro: el arroz es perecedero y no se registra vencido. */
+    private static final LocalDate VENCIMIENTO = FechaHoraArgentina.hoy().plusYears(1);
+
     private DonacionRequestDTO requestValido() {
         BienRequestDTO bien = new BienRequestDTO();
         bien.setSubcategoria("arroz");
         bien.setDescripcion("Arroz largo fino");
         bien.setCantidad(10);
         bien.setUnidad("kg");
+        bien.setFechaVencimiento(VENCIMIENTO);
         return new DonacionRequestDTO(idDonante, "Colecta de alimentos", List.of(bien));
     }
 
@@ -132,11 +138,12 @@ class DonacionesControllerTest {
         donacion.setIdDonante(idDonante);
         donacion.setDescripcion("Colecta de alimentos");
         donacion.setSubcategoria(new Subcategoria("arroz"));
-        donacion.agregarBien(BienGenerico.builder()
+        donacion.agregarBien(BienPerecible.builder()
                 .subcategoria(new Subcategoria("arroz"))
                 .descripcion("Arroz largo fino")
                 .cantidad(10)
                 .unidad("kg")
+                .fechaVencimiento(VENCIMIENTO)
                 .build());
         return donacion;
     }
@@ -417,34 +424,66 @@ class DonacionesControllerTest {
         }
 
         @Test
-        @DisplayName("Devuelve 400 si un bien trae fechaVencimiento y esNuevo sin indicar el tipo")
-        void bienAmbiguo() throws Exception {
-            DonacionRequestDTO ambiguo = requestValido();
-            ambiguo.getBienes().getFirst().setEsNuevo(true);
-            ambiguo.getBienes().getFirst().setFechaVencimiento(java.time.LocalDate.of(2027, 1, 31));
+        @DisplayName("Devuelve 400 si un alimento trae esNuevo además de la fecha")
+        void alimentoConEstado() throws Exception {
+            DonacionRequestDTO alimentoNuevo = requestValido();
+            alimentoNuevo.getBienes().getFirst().setEsNuevo(true);
 
             mockMvc.perform(post("/donaciones")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(ambiguo)))
+                            .content(objectMapper.writeValueAsString(alimentoNuevo)))
                     .andExpect(status().isBadRequest())
-                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("tipo de bien")));
+                    .andExpect(jsonPath("$.message").value(
+                            org.hamcrest.Matchers.containsString("no corresponden a lo que se dona")));
 
             verify(segmentadorService, never()).registrar(any());
         }
 
         @Test
-        @DisplayName("Acepta el tipo explícito cuando trae solo el dato que le corresponde")
+        @DisplayName("Devuelve 400 si un alimento no trae fecha de vencimiento")
+        void alimentoSinFecha() throws Exception {
+            DonacionRequestDTO sinFecha = requestValido();
+            sinFecha.getBienes().getFirst().setFechaVencimiento(null);
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(sinFecha)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(
+                            org.hamcrest.Matchers.containsString("llevan fechaVencimiento")));
+
+            verify(segmentadorService, never()).registrar(any());
+        }
+
+        @Test
+        @DisplayName("Acepta el tipo explícito si es el de la categoría")
         void tipoExplicito() throws Exception {
             when(segmentadorService.registrar(any()))
                     .thenReturn(new DonacionMapper().toDTOList(List.of(donacionSegmentada())));
             DonacionRequestDTO conTipo = requestValido();
-            conTipo.getBienes().getFirst().setTipo(TipoBien.CON_ESTADO);
-            conTipo.getBienes().getFirst().setEsNuevo(false);
+            conTipo.getBienes().getFirst().setTipo(TipoBien.PERECIBLE);
 
             mockMvc.perform(post("/donaciones")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(conTipo)))
                     .andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("Devuelve 400 si el tipo explícito no es el de la categoría (arroz con estado)")
+        void tipoExplicitoAjeno() throws Exception {
+            DonacionRequestDTO conTipo = requestValido();
+            conTipo.getBienes().getFirst().setTipo(TipoBien.CON_ESTADO);
+            conTipo.getBienes().getFirst().setFechaVencimiento(null);
+            conTipo.getBienes().getFirst().setEsNuevo(false);
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(conTipo)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("tipo de bien")));
+
+            verify(segmentadorService, never()).registrar(any());
         }
 
         @Test
@@ -457,7 +496,7 @@ class DonacionesControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(requestValido())))
                     .andExpect(jsonPath("$[0].bienes[0].id").exists())
-                    .andExpect(jsonPath("$[0].bienes[0].tipo").value("GENERICO"));
+                    .andExpect(jsonPath("$[0].bienes[0].tipo").value("PERECIBLE"));
         }
 
         @Test
@@ -593,6 +632,7 @@ class DonacionesControllerTest {
             dto.setDescripcion("Bien corregido");
             dto.setCantidad(cantidad);
             dto.setUnidad("kg");
+            dto.setFechaVencimiento(VENCIMIENTO);
             return objectMapper.writeValueAsString(dto);
         }
 
@@ -644,8 +684,8 @@ class DonacionesControllerTest {
         @DisplayName("Devuelve 400 si falta la cantidad, informada como faltante y no como cero")
         void cantidadFaltante() throws Exception {
             String sinCantidad = """
-                    {"subcategoria":"arroz","descripcion":"Bien corregido","unidad":"kg"}
-                    """;
+                    {"subcategoria":"arroz","descripcion":"Bien corregido","unidad":"kg","fechaVencimiento":"%s"}
+                    """.formatted(VENCIMIENTO);
 
             mockMvc.perform(patch("/donaciones/{id}/bien", idDonacion)
                             .contentType(MediaType.APPLICATION_JSON)

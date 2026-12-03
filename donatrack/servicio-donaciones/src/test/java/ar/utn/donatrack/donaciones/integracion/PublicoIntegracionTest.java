@@ -86,7 +86,7 @@ class PublicoIntegracionTest {
     private UUID donacionEntregada() throws Exception {
         String donacion = """
                 {"idDonante":"%s","descripcion":"Colecta de Ana en su casa","bienes":[
-                  {"subcategoria":"Arroz","descripcion":"Arroz de Ana","cantidad":5,"unidad":"kg",
+                  {"subcategoria":"Arroz","descripcion":"Arroz de Ana","cantidad":5,"unidad":"kg","fechaVencimiento":"2099-12-31",
                    "foto":"https://fotos.org/bien.jpg"}]}
                 """.formatted(idDonante);
         UUID id = UUID.fromString(enviar(post("/donaciones").contentType(MediaType.APPLICATION_JSON).content(donacion))
@@ -184,15 +184,17 @@ class PublicoIntegracionTest {
     }
 
     @Test
-    @DisplayName("El catálogo de categorías dice la unidad de cada una, sin token")
+    @DisplayName("El catálogo de categorías dice el tipo de bien y la unidad de cada una, sin token")
     void categorias() throws Exception {
         JsonNode categorias = publico("/publico/categorias");
 
-        assertThat(categorias).hasSize(8);
+        assertThat(categorias).hasSize(9);
         JsonNode alimentos = categorias.get(0);
         assertThat(alimentos.get("codigo").asText()).isEqualTo("ALIMENTOS");
+        assertThat(alimentos.get("tipoDeBien").asText()).isEqualTo("PERECIBLE");
         assertThat(alimentos.get("unidades").toString()).isEqualTo("[\"kg\"]");
         assertThat(alimentos.get("subcategorias").toString()).contains("arroz");
+        assertThat(categorias.findValuesAsText("codigo")).contains("MEDICAMENTOS");
     }
 
     @Test

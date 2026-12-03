@@ -8,9 +8,11 @@ import ar.utn.donatrack.donaciones.exceptions.personasExceptions.PersonaDonanteN
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioDonaciones;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioPersonasDonantes;
 import ar.utn.donatrack.donaciones.mappers.DonacionMapper;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionesRegistradas;
 import ar.utn.donatrack.donaciones.models.donante.PersonaHumana;
+import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import ar.utn.donatrack.donaciones.validations.personas.PersonasValidator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -78,13 +80,22 @@ class SegmentadorDonacionesServiceTest {
 
     private final UUID idDonante = UUID.randomUUID();
 
-    /** Un pedido con un bien genérico por cada subcategoría indicada. */
+    /**
+     * Un pedido con un bien por cada subcategoría indicada, con el dato y la unidad
+     * que pide su categoría (el arroz con fecha y en kg, la ropa con estado y en unidades).
+     */
     private DonacionRequestDTO pedido(String... subcategorias) {
         List<BienRequestDTO> bienes = Arrays.stream(subcategorias).map(subcategoria -> {
+            Categoria categoria = Categoria.de(subcategoria);
             BienRequestDTO bien = new BienRequestDTO();
             bien.setSubcategoria(subcategoria);
             bien.setCantidad(3);
-            bien.setUnidad("kg");
+            bien.setUnidad(categoria.getUnidades().getFirst());
+            switch (categoria.getTipoDeBien()) {
+                case PERECIBLE -> bien.setFechaVencimiento(FechaHoraArgentina.hoy().plusYears(1));
+                case CON_ESTADO -> bien.setEsNuevo(true);
+                case GENERICO -> { }
+            }
             return bien;
         }).toList();
         return new DonacionRequestDTO(idDonante, "Colecta", bienes);

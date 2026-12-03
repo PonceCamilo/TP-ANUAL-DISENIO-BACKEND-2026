@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.models.categoria;
 
+import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -25,14 +26,16 @@ class CategoriaTest {
         }
 
         @Test
-        @DisplayName("los siete tipos que ofrece el front tienen su categoría")
+        @DisplayName("los tipos que ofrece el front tienen su categoría")
         void tiposDelFront() {
             assertThat(Categoria.de("Abrigo")).isEqualTo(Categoria.ROPA);
             assertThat(Categoria.de("Alimentos")).isEqualTo(Categoria.ALIMENTOS);
             assertThat(Categoria.de("Bebidas")).isEqualTo(Categoria.BEBIDAS);
+            assertThat(Categoria.de("Medicamentos")).isEqualTo(Categoria.MEDICAMENTOS);
             assertThat(Categoria.de("Higiene personal")).isEqualTo(Categoria.HIGIENE);
             assertThat(Categoria.de("Juguetes")).isEqualTo(Categoria.JUGUETES);
             assertThat(Categoria.de("Muebles")).isEqualTo(Categoria.MUEBLES);
+            assertThat(Categoria.de("Útiles escolares")).isEqualTo(Categoria.UTILES_ESCOLARES);
         }
 
         @Test
@@ -79,9 +82,39 @@ class CategoriaTest {
         @Test
         @DisplayName("OTROS acepta cualquier unidad del sistema, pero no una inventada")
         void otros() {
-            assertThat(Categoria.OTROS.getUnidades()).containsExactlyInAnyOrder("unidades", "kg", "litros", "cajas");
+            assertThat(Categoria.OTROS.getUnidades()).containsExactlyInAnyOrder("unidades", "kg", "litros");
             assertThat(Categoria.OTROS.admite("paquete")).isFalse();
         }
+
+        @Test
+        @DisplayName("ya no hay cajas: una caja no dice cuántas unidades trae")
+        void sinCajas() {
+            assertThat(Categoria.UTILES_ESCOLARES.getUnidades()).containsExactly("unidades");
+            assertThat(Categoria.HIGIENE.getUnidades()).containsExactly("unidades");
+            assertThat(Arrays.stream(Categoria.values())).noneMatch(c -> c.admite("cajas"));
+        }
+
+        @Test
+        @DisplayName("salvo OTROS, cada categoría se mide en una sola unidad")
+        void unaSolaUnidad() {
+            assertThat(Arrays.stream(Categoria.values()).filter(c -> c != Categoria.OTROS))
+                    .allMatch(c -> c.getUnidades().size() == 1);
+            assertThat(Categoria.MEDICAMENTOS.getUnidades()).containsExactly("unidades");
+        }
+    }
+
+    @Test
+    @DisplayName("la categoría define el tipo de bien: qué se pregunta al donar")
+    void tipoDeBien() {
+        assertThat(Categoria.ALIMENTOS.getTipoDeBien()).isEqualTo(TipoBien.PERECIBLE);
+        assertThat(Categoria.BEBIDAS.getTipoDeBien()).isEqualTo(TipoBien.PERECIBLE);
+        assertThat(Categoria.MEDICAMENTOS.getTipoDeBien()).isEqualTo(TipoBien.PERECIBLE);
+        assertThat(Categoria.HIGIENE.getTipoDeBien()).as("solo productos sin abrir").isEqualTo(TipoBien.GENERICO);
+        assertThat(Categoria.ROPA.getTipoDeBien()).isEqualTo(TipoBien.CON_ESTADO);
+        assertThat(Categoria.MUEBLES.getTipoDeBien()).isEqualTo(TipoBien.CON_ESTADO);
+        assertThat(Categoria.JUGUETES.getTipoDeBien()).isEqualTo(TipoBien.CON_ESTADO);
+        assertThat(Categoria.UTILES_ESCOLARES.getTipoDeBien()).isEqualTo(TipoBien.CON_ESTADO);
+        assertThat(Categoria.OTROS.getTipoDeBien()).isEqualTo(TipoBien.CON_ESTADO);
     }
 
     @Test

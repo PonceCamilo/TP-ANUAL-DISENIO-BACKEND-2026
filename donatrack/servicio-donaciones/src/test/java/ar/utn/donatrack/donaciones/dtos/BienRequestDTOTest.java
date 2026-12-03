@@ -2,80 +2,136 @@ package ar.utn.donatrack.donaciones.dtos;
 
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
+import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
+import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DisplayName("BienRequestDTO: tipo explícito o deducido, sin combinaciones ambiguas")
+@DisplayName("BienRequestDTO: la categoría define el tipo de bien y su dato propio")
 class BienRequestDTOTest {
+
+    private static final LocalDate EN_UN_ANIO = FechaHoraArgentina.hoy().plusYears(1);
 
     private final Validator validador = Validation.buildDefaultValidatorFactory().getValidator();
 
-    private BienRequestDTO bien(TipoBien tipo, Boolean esNuevo, LocalDate vencimiento) {
+    private BienRequestDTO bien(String subcategoria, String unidad, Boolean esNuevo, LocalDate vencimiento) {
         BienRequestDTO dto = new BienRequestDTO();
-        dto.setTipo(tipo);
-        dto.setSubcategoria("arroz");
+        dto.setSubcategoria(subcategoria);
         dto.setCantidad(1);
-        dto.setUnidad("kg");
+        dto.setUnidad(unidad);
         dto.setEsNuevo(esNuevo);
         dto.setFechaVencimiento(vencimiento);
         return dto;
     }
 
-    @Test
-    @DisplayName("sin tipo, se deduce como siempre por el dato presente")
-    void tipoDeducido() {
-        assertThat(bien(null, null, LocalDate.of(2027, 1, 1)).tipoResuelto()).isEqualTo(TipoBien.PERECIBLE);
-        assertThat(bien(null, true, null).tipoResuelto()).isEqualTo(TipoBien.CON_ESTADO);
-        assertThat(bien(null, null, null).tipoResuelto()).isEqualTo(TipoBien.GENERICO);
+    private BienRequestDTO arroz(Boolean esNuevo, LocalDate vencimiento) {
+        return bien("arroz", "kg", esNuevo, vencimiento);
+    }
+
+    private Set<ConstraintViolation<BienRequestDTO>> validar(BienRequestDTO dto) {
+        return validador.validate(dto);
+    }
+
+    private static boolean falla(Set<ConstraintViolation<BienRequestDTO>> violaciones, String regla) {
+        return violaciones.stream().anyMatch(v -> v.getPropertyPath().toString().equals(regla));
     }
 
     @Test
-    @DisplayName("fechaVencimiento y esNuevo a la vez, sin tipo, es inválido (antes se perdía esNuevo)")
-    void combinacionAmbiguaEsInvalida() {
-        assertThat(validador.validate(bien(null, true, LocalDate.of(2027, 1, 1)))).isNotEmpty();
+    @DisplayName("sin tipo, se toma el de la categoría y no el del dato que venga")
+    void tipoDeLaCategoria() {
+        assertThat(arroz(true, null).tipoResuelto()).isEqualTo(TipoBien.PERECIBLE);
+        assertThat(bien("Camperas", "unidades", null, EN_UN_ANIO).tipoResuelto()).isEqualTo(TipoBien.CON_ESTADO);
+        assertThat(bien("Jabón", "unidades", true, null).tipoResuelto()).isEqualTo(TipoBien.GENERICO);
+        assertThat(bien("Medicamentos", "unidades", null, null).tipoResuelto()).isEqualTo(TipoBien.PERECIBLE);
+        assertThat(bien("Equipo de pesca", "unidades", null, null).tipoResuelto()).isEqualTo(TipoBien.CON_ESTADO);
+    }
+
+    @Nested
+    @DisplayName("Cada categoría pide su dato")
+    class DatoPropio {
+
+        @Test
+        @DisplayName("un alimento lleva fecha de vencimiento: sin fecha o con nuevo/usado no pasa")
+        void alimento() {
+            assertThat(validar(arroz(null, EN_UN_ANIO))).isEmpty();
+            assertThat(falla(validar(arroz(null, null)), "datosCoherentesConElTipo")).isTrue();
+            assertThat(falla(validar(arroz(true, null)), "datosCoherentesConElTipo")).as("alimento nuevo").isTrue();
+            assertThat(validar(arroz(true, EN_UN_ANIO))).as("fecha y nuevo a la vez").isNotEmpty();
+        }
+
+        @Test
+        @DisplayName("un medicamento se mide en unidades y lleva fecha de vencimiento")
+        void medicamento() {
+            assertThat(validar(bien("Medicamentos", "unidades", null, EN_UN_ANIO))).isEmpty();
+            assertThat(validar(bien("Remedios", "unidades", null, null))).isNotEmpty();
+            assertThat(falla(validar(bien("Medicamentos", "kg", null, EN_UN_ANIO)), "unidadAcordeALaCategoria"))
+                    .isTrue();
+        }
+
+        @Test
+        @DisplayName("la ropa, los muebles y lo desconocido llevan nuevo/usado y no fecha")
+        void conEstado() {
+            assertThat(validar(bien("Camperas", "unidades", false, null))).isEmpty();
+            assertThat(validar(bien("Equipo de pesca", "kg", true, null))).isEmpty();
+            assertThat(validar(bien("Camperas", "unidades", null, null))).isNotEmpty();
+            assertThat(falla(validar(bien("Sillas", "unidades", null, EN_UN_ANIO)), "datosCoherentesConElTipo"))
+                    .as("mueble perecedero").isTrue();
+        }
+
+        @Test
+        @DisplayName("la higiene no lleva ni fecha ni nuevo/usado")
+        void higiene() {
+            assertThat(validar(bien("Higiene personal", "unidades", null, null))).isEmpty();
+            assertThat(validar(bien("Shampoo", "unidades", true, null))).isNotEmpty();
+            assertThat(validar(bien("Shampoo", "unidades", null, EN_UN_ANIO))).isNotEmpty();
+        }
     }
 
     @Test
-    @DisplayName("la unidad tiene que ir con lo que se dona: arroz en kg sí, en litros no")
+    @DisplayName("el tipo explícito tiene que ser el de la categoría")
+    void tipoExplicito() {
+        BienRequestDTO perecible = arroz(null, EN_UN_ANIO);
+        perecible.setTipo(TipoBien.PERECIBLE);
+        assertThat(validar(perecible)).isEmpty();
+
+        BienRequestDTO arrozConEstado = arroz(true, null);
+        arrozConEstado.setTipo(TipoBien.CON_ESTADO);
+        assertThat(falla(validar(arrozConEstado), "tipoAcordeALaCategoria")).isTrue();
+
+        BienRequestDTO arrozGenerico = arroz(null, null);
+        arrozGenerico.setTipo(TipoBien.GENERICO);
+        assertThat(falla(validar(arrozGenerico), "tipoAcordeALaCategoria")).isTrue();
+    }
+
+    @Test
+    @DisplayName("la unidad tiene que ir con lo que se dona: arroz en kg sí, en litros no; ya no hay cajas")
     void unidadAcordeALaCategoria() {
-        BienRequestDTO arroz = bien(null, true, null);
-        assertThat(validador.validate(arroz)).isEmpty();
-
+        BienRequestDTO arroz = arroz(null, EN_UN_ANIO);
         arroz.setUnidad("litros");
-        assertThat(validador.validate(arroz))
-                .anyMatch(v -> v.getPropertyPath().toString().equals("unidadAcordeALaCategoria"));
+        assertThat(falla(validar(arroz), "unidadAcordeALaCategoria")).isTrue();
 
-        BienRequestDTO remeras = bien(null, true, null);
-        remeras.setSubcategoria("Remeras");
-        remeras.setUnidad("litros");
-        assertThat(validador.validate(remeras)).isNotEmpty();
+        BienRequestDTO remeras = bien("Remeras", "litros", true, null);
+        assertThat(validar(remeras)).isNotEmpty();
         remeras.setUnidad("unidad");
-        assertThat(validador.validate(remeras)).isEmpty();
+        assertThat(validar(remeras)).isEmpty();
+
+        assertThat(falla(validar(bien("Cuadernos", "cajas", true, null)), "unidadAcordeALaCategoria")).isTrue();
+        assertThat(falla(validar(bien("Jabón", "cajas", null, null)), "unidadAcordeALaCategoria")).isTrue();
     }
 
     @Test
     @DisplayName("un perecedero ya vencido no se registra; vencer hoy sí se permite")
     void vencimientoPasado() {
-        LocalDate hoy = ar.utn.donatrack.donaciones.util.FechaHoraArgentina.hoy();
-        assertThat(validador.validate(bien(null, null, hoy.minusDays(1)))).isNotEmpty();
-        assertThat(validador.validate(bien(null, null, hoy))).isEmpty();
-    }
-
-    @Test
-    @DisplayName("el tipo explícito exige su dato propio y ninguno ajeno")
-    void tipoExplicitoCoherente() {
-        assertThat(validador.validate(bien(TipoBien.PERECIBLE, null, LocalDate.of(2027, 1, 1)))).isEmpty();
-        assertThat(validador.validate(bien(TipoBien.CON_ESTADO, false, null))).isEmpty();
-        assertThat(validador.validate(bien(TipoBien.GENERICO, null, null))).isEmpty();
-
-        assertThat(validador.validate(bien(TipoBien.PERECIBLE, null, null))).isNotEmpty();
-        assertThat(validador.validate(bien(TipoBien.CON_ESTADO, true, LocalDate.of(2027, 1, 1)))).isNotEmpty();
-        assertThat(validador.validate(bien(TipoBien.GENERICO, true, null))).isNotEmpty();
+        LocalDate hoy = FechaHoraArgentina.hoy();
+        assertThat(validar(arroz(null, hoy.minusDays(1)))).isNotEmpty();
+        assertThat(validar(arroz(null, hoy))).isEmpty();
     }
 }

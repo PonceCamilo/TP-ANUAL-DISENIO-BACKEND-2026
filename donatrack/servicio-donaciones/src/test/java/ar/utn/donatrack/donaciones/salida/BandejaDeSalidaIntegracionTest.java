@@ -105,7 +105,7 @@ class BandejaDeSalidaIntegracionTest {
         UUID idEntidad = UUID.fromString(enviar(post("/entidades").contentType(MediaType.APPLICATION_JSON).content(entidad))
                 .get("id").asText());
         String donacion = """
-                {"idDonante":"%s","descripcion":"Colecta","bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg"}]}
+                {"idDonante":"%s","descripcion":"Colecta","bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg","fechaVencimiento":"2099-12-31"}]}
                 """.formatted(idDonante);
         UUID idDonacion = UUID.fromString(enviar(post("/donaciones").contentType(MediaType.APPLICATION_JSON)
                 .content(donacion)).get(0).get("id").asText());

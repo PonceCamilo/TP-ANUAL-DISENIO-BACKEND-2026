@@ -58,8 +58,8 @@ public abstract class NecesidadRequestDTO {
      */
     @JsonIgnore
     @AssertTrue(message = "la unidad no corresponde a lo que se necesita: los alimentos van en kg, las bebidas y "
-            + "otros líquidos en litros, la ropa, los juguetes y los muebles en unidades, y los útiles y la "
-            + "higiene en unidades o cajas")
+            + "otros líquidos en litros, y la ropa, los muebles, los juguetes, los útiles, la higiene y los "
+            + "medicamentos en unidades")
     public boolean isUnidadAcordeALaCategoria() {
         return unidad == null || unidad.isBlank() || Categoria.de(subcategoria).admite(unidad);
     }
