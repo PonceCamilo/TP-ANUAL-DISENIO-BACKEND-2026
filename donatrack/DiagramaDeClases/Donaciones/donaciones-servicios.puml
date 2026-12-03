@@ -70,9 +70,10 @@ package services {
         public cambiarEstado(id: UUID, dto: CambioEstadoRequestDTO): void
         public dividir(id: UUID, dto: DivisionRequestDTO): DonacionResponseDTO
         public modificarBien(id: UUID, idBien: UUID, dto: BienRequestDTO): DonacionResponseDTO
+        public corregirDatos(id: UUID, dto: CorreccionDonacionRequestDTO): DonacionResponseDTO
         public modificarUnicoBien(id: UUID, dto: BienRequestDTO): void
         public asignar(idDonacion: UUID, dto: AsignacionRequestDTO): void
-        public eliminar(id: UUID): void
+        public darDeBaja(id: UUID, motivo: String): void
     }
 
     class DonacionConsultasService <<@Transactional(readOnly)>> {
@@ -367,6 +368,7 @@ package eventos {
 
         public alCambiarDeEstado(evento: DonacionCambioDeEstado): void
         public alDarseDeBaja(evento: DonacionDadaDeBaja): void
+        public alCorregirse(evento: DonacionCorregida): void
     }
 
     class NecesidadesOyente {

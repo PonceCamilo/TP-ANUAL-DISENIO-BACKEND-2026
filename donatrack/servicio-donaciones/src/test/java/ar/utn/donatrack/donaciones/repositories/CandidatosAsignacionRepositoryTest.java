@@ -191,7 +191,7 @@ class CandidatosAsignacionRepositoryTest {
         Donacion asignada = donacionGuardada();
         asignada.asignarA(EntidadBeneficiaria.builder().id(entidadA).razonSocial("Comedor").build());
         Donacion dadaDeBaja = donacionGuardada();
-        dadaDeBaja.darDeBaja();
+        dadaDeBaja.darDeBaja("Llegó rota");
         List.of(enDeposito, asignada, dadaDeBaja).forEach(em::persist);
         UUID inexistente = UUID.randomUUID();
 

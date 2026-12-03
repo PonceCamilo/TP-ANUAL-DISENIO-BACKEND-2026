@@ -2787,19 +2787,34 @@
             {
               "name": "Eliminar donacion",
               "request": {
-                "method": "DELETE",
-                "header": [],
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
                 "url": {
-                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionId}}",
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionId}}/baja",
                   "host": [
                     "{{baseUrlDonaciones}}"
                   ],
                   "path": [
                     "donaciones",
-                    "{{donacionId}}"
+                    "{{donacionId}}",
+                    "baja"
                   ]
                 },
-                "description": ""
+                "description": "Entrega 7: la baja va por POST .../baja y pide motivo (el DELETE anterior sigue, con ?motivo=).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"motivo\": \"Limpieza de la corrida de Postman\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               },
               "event": [
                 {
@@ -2818,19 +2833,34 @@
             {
               "name": "Eliminar la donación de los avisos",
               "request": {
-                "method": "DELETE",
-                "header": [],
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
                 "url": {
-                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}",
+                  "raw": "{{baseUrlDonaciones}}/donaciones/{{donacionEventosId}}/baja",
                   "host": [
                     "{{baseUrlDonaciones}}"
                   ],
                   "path": [
                     "donaciones",
-                    "{{donacionEventosId}}"
+                    "{{donacionEventosId}}",
+                    "baja"
                   ]
                 },
-                "description": ""
+                "description": "Entrega 7: la baja va por POST .../baja y pide motivo (el DELETE anterior sigue, con ?motivo=).",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"motivo\": \"Limpieza de la corrida de Postman\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               },
               "event": [
                 {

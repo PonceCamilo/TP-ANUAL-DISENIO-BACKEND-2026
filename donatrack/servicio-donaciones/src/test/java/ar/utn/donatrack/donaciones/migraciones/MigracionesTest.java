@@ -36,7 +36,7 @@ class MigracionesTest {
         MigrationInfo[] aplicadas = flyway.info().applied();
 
         assertThat(Arrays.stream(aplicadas).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         assertThat(flyway.info().pending()).isEmpty();
     }
 }

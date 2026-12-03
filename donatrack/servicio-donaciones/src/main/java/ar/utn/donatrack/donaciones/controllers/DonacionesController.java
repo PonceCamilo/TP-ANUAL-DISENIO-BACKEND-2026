@@ -4,8 +4,10 @@ import ar.utn.donatrack.donaciones.services.SegmentadorDonacionesService;
 import ar.utn.donatrack.donaciones.services.DonacionComandosService;
 import ar.utn.donatrack.donaciones.services.DonacionConsultasService;
 import ar.utn.donatrack.donaciones.dtos.request.AsignacionRequestDTO;
+import ar.utn.donatrack.donaciones.dtos.request.BajaDonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.CambioEstadoRequestDTO;
+import ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.DonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.EnvioLogisticaRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.response.CandidatosAsignacionResponseDTO;
@@ -189,6 +191,29 @@ public class DonacionesController {
     }
 
     @Operation(
+            summary = "Corregir los datos de una donación en depósito",
+            description = "Entrega 7: reemplaza los bienes de la donación por los indicados, que pueden ser de otra "
+                    + "subcategoría (un Abrigo que en realidad son botellas de agua). Cada bien se valida como al "
+                    + "registrar la donación, y todos tienen que tener la misma subcategoría y el mismo vencimiento "
+                    + "o estado. El motivo es obligatorio y queda en el historial como \"Corrección de datos\", "
+                    + "con cómo estaba antes. Las candidatas calculadas con los datos viejos se descartan.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Datos corregidos; devuelve la donación",
+                            content = @Content(schema = @Schema(implementation = DonacionResponseDTO.class))),
+                    @ApiResponse(responseCode = "400", description = "Datos de algún bien inválidos o falta el motivo"),
+                    @ApiResponse(responseCode = "404", description = "Donación no encontrada"),
+                    @ApiResponse(responseCode = "422", description = "La donación ya salió del depósito o los bienes mezclan subcategorías, vencimientos o estados")
+            }
+    )
+    @PutMapping("/{id}/datos")
+    public ResponseEntity<DonacionResponseDTO> corregirDatos(
+            @Parameter(description = "ID de la donación") @PathVariable UUID id,
+            @RequestBody @Valid CorreccionDonacionRequestDTO dto
+    ) {
+        return ResponseEntity.ok(comandos.corregirDatos(id, dto));
+    }
+
+    @Operation(
             summary = "Modificar el bien de una donación de un solo bien",
             description = "Endpoint anterior al que modifica por id: solo sirve si la donación tiene un único bien.",
             responses = {
@@ -288,17 +313,40 @@ public class DonacionesController {
     @Operation(
             summary = "Dar de baja una donación",
             description = "Baja lógica: la donación queda guardada con su historial pero deja de aparecer en las "
-                    + "consultas. Si estaba asignada, deja de contar como recepción de la entidad.",
+                    + "consultas. Si estaba asignada, deja de contar como recepción de la entidad. "
+                    + "Entrega 7: el motivo es obligatorio y queda guardado con la donación.",
             responses = {
                     @ApiResponse(responseCode = "204", description = "Donación dada de baja"),
+                    @ApiResponse(responseCode = "400", description = "Falta el motivo"),
+                    @ApiResponse(responseCode = "404", description = "Donación no encontrada")
+            }
+    )
+    @PostMapping("/{id}/baja")
+    public ResponseEntity<Void> darDeBaja(
+            @Parameter(description = "ID de la donación") @PathVariable UUID id,
+            @RequestBody @Valid BajaDonacionRequestDTO dto
+    ) {
+        comandos.darDeBaja(id, dto.motivo());
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(
+            summary = "Dar de baja una donación (anterior)",
+            description = "Se mantiene por compatibilidad: usar POST /donaciones/{id}/baja, porque muchos clientes no "
+                    + "mandan cuerpo en un DELETE. Desde la Entrega 7 pide el motivo como parámetro (?motivo=...).",
+            deprecated = true,
+            responses = {
+                    @ApiResponse(responseCode = "204", description = "Donación dada de baja"),
+                    @ApiResponse(responseCode = "400", description = "Falta el motivo"),
                     @ApiResponse(responseCode = "404", description = "Donación no encontrada")
             }
     )
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> eliminarDonacion(
-            @Parameter(description = "ID de la donación") @PathVariable UUID id
+            @Parameter(description = "ID de la donación") @PathVariable UUID id,
+            @Parameter(description = "Por qué se da de baja") @RequestParam(required = false) String motivo
     ) {
-        comandos.eliminar(id);
+        comandos.darDeBaja(id, motivo);
         return ResponseEntity.noContent().build();
     }
 }

@@ -73,7 +73,7 @@ class PostgresIntegracionTest {
     @DisplayName("Las migraciones dejan el esquema que valida Hibernate")
     void migraciones() {
         assertThat(Arrays.stream(flyway.info().applied()).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
     }
 
     @Test

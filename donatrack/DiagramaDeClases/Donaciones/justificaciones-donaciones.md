@@ -206,7 +206,7 @@ Se declaran en las entidades (`@Table(indexes = ...)`) y los crean las migracion
 | **Bloqueo optimista (revisión)** | Las raíces de agregado tienen una columna `version`. Si dos pedidos modifican lo mismo a la vez, el segundo responde **409** en lugar de pisar al primero. La última interacción de la persona queda fuera de la versión (`@OptimisticLock(excluded = true)`): es una marca de tiempo que pisa la anterior, y dos donaciones simultáneas de la misma persona se tienen que guardar las dos. | Bloqueo pesimista (`SELECT ... FOR UPDATE`): retiene la fila mientras dura el pedido. |
 | **Documento validado (revisión)** | Tipo y número se validan juntos (`Documento`, `@Embeddable`): DNI de 7 u 8 dígitos, CUIT y CUIL de 11 dígitos. El número se guarda sin puntos ni guiones; una organización tiene que tener CUIT. Inválido → **400**. El CUIT se valida por su forma y no por el dígito verificador: 580 de los 6.055 CUIT del CSV del enunciado no lo cumplen, y tampoco el CUIT de ejemplo del propio enunciado (30-12345678-9). | Dos `String` sueltos sin reglas; exigir el dígito verificador (rechazaba datos que el enunciado da como válidos). |
 | **Contacto predeterminado dentro de la lista (revisión)** | El contacto preferido es un contacto de la persona marcado como predeterminado. Antes era una referencia aparte (`medio_predeterminado_id`) que podía apuntar a un contacto fuera de su lista. | - |
-| **Baja lógica de donaciones (revisión)** | `DELETE /donaciones/{id}` marca `fecha_baja`; `@SQLRestriction` la saca de todas las consultas y conserva su historial. Si estaba asignada, descuenta su recepción. | Borrado físico: se pierde la trazabilidad de la donación. |
+| **Baja lógica de donaciones (revisión)** | `DELETE /donaciones/{id}` marca `fecha_baja`; `@SQLRestriction` la saca de todas las consultas y conserva su historial. Si estaba asignada, descuenta su recepción. Desde la Entrega 7 va por `POST /donaciones/{id}/baja` y pide motivo (`motivo_baja`, sección 16). | Borrado físico: se pierde la trazabilidad de la donación. |
 | **Borrados con donaciones → 409** | No se puede borrar una persona o entidad con donaciones (`PersonaConDonacionesException`, `EntidadConDonacionesException`). `donacion` referencia a ambas por id (límite de agregado), sin FK. | FK real con `ON DELETE RESTRICT` (ver sección 10). |
 | **Agregados encapsulados (revisión)** | Las raíces no exponen setters ni listas modificables: cada cambio permitido es un método del agregado (`asignarA`, `agregarBien`, `reemplazarContactos`, ...). | - |
 | **Sin columnas duplicadas** | `campania.id_entidad` era una segunda copia del id de la entidad, que podía quedar distinta de la FK `entidad_id`. Ahora `Campania.idEntidad` se lee de `entidad_id` (`insertable = false, updatable = false`). | - |
@@ -475,6 +475,30 @@ La regla está en la donación y no en `EnDepositoState`, porque el estado no co
 - Ponerla en `EnDepositoState`: obligaría a pasarle los bienes al estado.
 
 **Justificación.** El estado VENCIDA describe un hecho que el sistema puede comprobar con las fechas que ya guarda, así que el back lo exige en lugar de confiar en quien hace el cambio.
+
+---
+
+## 16. Corregir datos en el depósito y dar de baja con motivo
+
+**Problema.** Una persona donante puede cargar "Abrigo" cuando dona botellas de agua. En el depósito alguien ve la donación, pero solo se podía corregir un bien sin cambiar la subcategoría (`reemplazarBien`), y el front no tenía pantalla. La única salida era darla de baja, que pierde una donación que ya está en el depósito y obliga a cargarla de nuevo. Además, la baja no guardaba por qué se hizo.
+
+**Decisión.**
+
+- `PUT /donaciones/{id}/datos` (solo administración) recibe la lista completa de bienes, como quedan, y un motivo obligatorio. Cada bien se valida con las mismas reglas que al registrar (`BienRequestDTO`: unidad, decimales, fecha o condición según la categoría), así que un Abrigo corregido a Agua tiene que venir en litros y con vencimiento.
+- `Donacion.corregirDatos` solo corre en depósito (`DonacionNoModificableException`, 422). Reemplaza todos los bienes y la subcategoría de la donación. Los bienes nuevos tienen que compartir la clave de segmentación; si no, 422 (`CorreccionInvalidaException`): si se mezclaron cosas distintas, primero se reparte y después se corrige cada parte.
+- La corrección queda en el historial como un movimiento más, de En depósito a En depósito, con la transición "Corrección de datos" y la justificación "Abrigo → Agua. Antes: 3 unidades de Campera. Motivo: …".
+- El evento `DonacionCorregida` hace que `BandejaDeCandidatosOyente` borre las candidatas calculadas con los datos viejos. "Elegir entidad" calcula el ranking en el momento y el proceso nocturno la vuelve a puntuar.
+- Dar de baja exige motivo: `Donacion.darDeBaja(motivo)` lo guarda en `donacion.motivo_baja` (migración V9) y lo pasa en `DonacionDadaDeBaja`. El endpoint nuevo es `POST /donaciones/{id}/baja` con `{"motivo": "…"}`. `DELETE /donaciones/{id}` se mantiene por compatibilidad, marcado como obsoleto, con el motivo como parámetro (`?motivo=`); sin motivo, los dos responden 400.
+
+**Alternativas.**
+
+- Extender `PUT /donaciones/{id}/bienes/{idBien}` para que acepte otra subcategoría: un bien por pedido dejaría la donación a medio corregir, con bienes de dos subcategorías, entre un pedido y el siguiente.
+- Una tabla de correcciones aparte: más prolija para auditar, pero el historial ya muestra quién hizo qué y cuándo, y `CambioEstado.de` admite el mismo estado de origen y destino.
+- Mantener `DELETE` con el motivo en el cuerpo: muchos clientes y proxies no mandan cuerpo en un DELETE.
+
+**Justificación.** El depósito es donde se inspecciona lo que llegó, así que ahí se corrige: los datos mal cargados se arreglan y la donación sigue su camino; lo que no sirve se da de baja, con el motivo guardado.
+
+**Preguntas abiertas para el revisor.** Si conviene avisarle a la persona donante cuando se corrige o se da de baja su donación (el evento ya lleva lo necesario), y si el `DELETE` anterior se puede quitar.
 
 ---
 

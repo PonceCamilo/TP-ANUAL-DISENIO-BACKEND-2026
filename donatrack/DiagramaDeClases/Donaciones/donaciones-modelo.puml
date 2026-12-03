@@ -319,6 +319,7 @@ package donacion {
         protected idSeguimientoLogistica: String
         protected idRutaLogistica: UUID
         protected fechaBaja: LocalDateTime
+        protected motivoBaja: String
         protected fechaEntrega: LocalDateTime
         protected fotosEntrega: List<String>
         private asignacionGuardada: Asignacion {transient}
@@ -338,9 +339,10 @@ package donacion {
         public resumen(): String
         public dividir(cantidades: Map<UUID, BigDecimal>): Donacion
         public registrarEntregaFallida(justificacion: String): boolean
-        public darDeBaja(): void
+        public darDeBaja(motivo: String): void
         public agregarBien(bien: Bien): void
         public reemplazarBien(idBien: UUID, nuevo: Bien): void
+        public corregirDatos(nuevos: List<Bien>, motivo: String): void
         public tieneBienesVencidosAl(fecha: LocalDate): boolean
         public primerVencimientoPasadoAl(fecha: LocalDate): Optional<LocalDate>
         public exigirSinBienesVencidosAl(fecha: LocalDate): void
@@ -522,6 +524,12 @@ package donacion {
 
         class DonacionDadaDeBaja <<evento>> {
             idDonacion: UUID
+            motivo: String
+        }
+
+        class DonacionCorregida <<evento>> {
+            idDonacion: UUID
+            idDonante: UUID
         }
 
         class DonacionesRegistradas <<evento>> {
@@ -800,6 +808,7 @@ Donacion ..> DonacionCambioDeEstado : <<registra>>
 Donacion ..> DonacionAsignada : <<registra>>
 Donacion ..> DonacionEntregada : <<registra>>
 Donacion ..> DonacionDadaDeBaja : <<registra>>
+Donacion ..> DonacionCorregida : <<registra>>
 CargaDonacion --> "0..*" Bien
 CargaDonacion ..> Donacion : <<crea>>
 CambioEstado ..> EstadosDonacion

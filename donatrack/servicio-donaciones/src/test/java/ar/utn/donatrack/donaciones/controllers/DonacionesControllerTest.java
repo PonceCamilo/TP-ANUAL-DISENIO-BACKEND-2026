@@ -697,6 +697,53 @@ class DonacionesControllerTest {
                     .andExpect(jsonPath("$.id").value(idDonacion.toString()));
         }
 
+        private String correccion(String subcategoria, String unidad, Boolean esNuevo, String motivo) throws Exception {
+            Map<String, Object> bien = new java.util.HashMap<>();
+            bien.put("subcategoria", subcategoria);
+            bien.put("cantidad", 6);
+            bien.put("unidad", unidad);
+            bien.put("esNuevo", esNuevo);
+            bien.put("fechaVencimiento", esNuevo == null ? VENCIMIENTO.toString() : null);
+            Map<String, Object> cuerpo = new java.util.HashMap<>();
+            cuerpo.put("bienes", List.of(bien));
+            cuerpo.put("motivo", motivo);
+            return objectMapper.writeValueAsString(cuerpo);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: PUT /donaciones/{id}/datos corrige y devuelve la donación")
+        void correccionOk() throws Exception {
+            when(comandos.corregirDatos(eq(idDonacion), any())).thenReturn(respuesta("EN_DEPOSITO", "Agua"));
+
+            mockMvc.perform(put("/donaciones/{id}/datos", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(correccion("Agua", "litros", null, "Eran botellas de agua")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(idDonacion.toString()));
+        }
+
+        @Test
+        @DisplayName("Entrega 7: corregir sin motivo es un 400 y no llega al servicio")
+        void correccionSinMotivo() throws Exception {
+            mockMvc.perform(put("/donaciones/{id}/datos", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(correccion("Agua", "litros", null, " ")))
+                    .andExpect(status().isBadRequest());
+
+            verify(comandos, never()).corregirDatos(any(), any());
+        }
+
+        @Test
+        @DisplayName("Entrega 7: cada bien se valida con las reglas de su categoría (Agua en unidades no pasa)")
+        void correccionConUnidadQueNoCorresponde() throws Exception {
+            mockMvc.perform(put("/donaciones/{id}/datos", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(correccion("Agua", "unidades", null, "Eran botellas de agua")))
+                    .andExpect(status().isBadRequest());
+
+            verify(comandos, never()).corregirDatos(any(), any());
+        }
+
         @Test
         @DisplayName("Devuelve 409 si la donación no tiene bienes que modificar")
         void sinBienes409() throws Exception {
@@ -769,21 +816,45 @@ class DonacionesControllerTest {
         }
 
         @Test
-        @DisplayName("DELETE devuelve 204 cuando la donación se elimina")
+        @DisplayName("Entrega 7: POST /donaciones/{id}/baja con motivo devuelve 204")
         void bajaOk() throws Exception {
-            mockMvc.perform(delete("/donaciones/{id}", idDonacion))
+            mockMvc.perform(post("/donaciones/{id}/baja", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"motivo\":\"Llegó rota\"}"))
                     .andExpect(status().isNoContent());
 
-            verify(comandos).eliminar(idDonacion);
+            verify(comandos).darDeBaja(idDonacion, "Llegó rota");
         }
 
         @Test
-        @DisplayName("DELETE devuelve 404 si la donación no existe")
-        void baja404() throws Exception {
-            doThrow(new DonacionNoEncontradaException(idDonacion)).when(comandos).eliminar(idDonacion);
+        @DisplayName("Entrega 7: la baja sin motivo es un 400 y no llega al servicio")
+        void bajaSinMotivo() throws Exception {
+            mockMvc.perform(post("/donaciones/{id}/baja", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"motivo\":\"  \"}"))
+                    .andExpect(status().isBadRequest());
 
-            mockMvc.perform(delete("/donaciones/{id}", idDonacion))
+            verify(comandos, never()).darDeBaja(any(), any());
+        }
+
+        @Test
+        @DisplayName("POST /donaciones/{id}/baja devuelve 404 si la donación no existe")
+        void baja404() throws Exception {
+            doThrow(new DonacionNoEncontradaException(idDonacion)).when(comandos).darDeBaja(idDonacion, "Llegó rota");
+
+            mockMvc.perform(post("/donaciones/{id}/baja", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"motivo\":\"Llegó rota\"}"))
                     .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("El DELETE anterior sigue andando, con el motivo como parámetro")
+        void deleteConMotivo() throws Exception {
+            mockMvc.perform(delete("/donaciones/{id}", idDonacion).param("motivo", "Limpieza"))
+                    .andExpect(status().isNoContent());
+
+            verify(comandos).darDeBaja(idDonacion, "Limpieza");
         }
     }
 

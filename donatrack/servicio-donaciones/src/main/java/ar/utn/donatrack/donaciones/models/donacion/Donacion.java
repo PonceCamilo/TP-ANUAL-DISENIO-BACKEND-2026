@@ -5,6 +5,8 @@ import jakarta.persistence.EnumType;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionConBienesVencidosException;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionEntregada;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionDadaDeBaja;
+import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCorregida;
+import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.FaltaJustificacionException;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCambioDeEstado;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionAsignada;
 import jakarta.persistence.PostUpdate;
@@ -13,6 +15,7 @@ import ar.utn.donatrack.donaciones.models.EntidadPersistible;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionReservadaException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienIncompatibleConDonacionException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienNoEncontradoException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.CorreccionInvalidaException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionConVariosBienesException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoModificableException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesException;
@@ -166,6 +169,10 @@ public class Donacion extends EntidadPersistible {
     /** Cuándo se dio de baja; null mientras está vigente (ver BAJA LÓGICA). */
     @Column(name = "fecha_baja")
     protected LocalDateTime fechaBaja;
+
+    /** Por qué se dio de baja (Entrega 7). Las bajas anteriores no lo tienen. */
+    @Column(name = "motivo_baja", length = 500)
+    protected String motivoBaja;
 
     /**
      * Cuándo se entregó; null hasta que llega a ENTREGADA. Es el mismo dato que el
@@ -354,13 +361,20 @@ public class Donacion extends EntidadPersistible {
      * Baja lógica: la donación queda guardada pero fuera de las consultas, y deja
      * el evento para que los oyentes limpien lo que dependía de ella (su ranking en
      * la bandeja). Dar de baja dos veces no cambia nada.
+     *
+     * Entrega 7: el motivo es obligatorio y queda guardado con la donación ("llegó
+     * rota", "el donante la retiró"). Antes una baja no dejaba ningún rastro de por qué.
      */
-    public void darDeBaja() {
+    public void darDeBaja(String motivo) {
+        if (motivo == null || motivo.isBlank()) {
+            throw new FaltaJustificacionException("Indicá por qué se da de baja la donación: queda registrado.");
+        }
         if (estaDadaDeBaja()) {
             return;
         }
         this.fechaBaja = FechaHoraArgentina.ahora();
-        registrarEvento(new DonacionDadaDeBaja(id));
+        this.motivoBaja = motivo.strip();
+        registrarEvento(new DonacionDadaDeBaja(id, motivoBaja));
     }
 
     public boolean estaDadaDeBaja() {
@@ -406,6 +420,54 @@ public class Donacion extends EntidadPersistible {
             throw new DonacionConVariosBienesException(id, bienes.size());
         }
         reemplazarBien(bienes.getFirst().getId(), nuevo);
+    }
+
+    /** El nombre de la transición con que una corrección queda en el historial. */
+    public static final String CORRECCION_DE_DATOS = "Corrección de datos";
+
+    /**
+     * Entrega 7: corrige lo que se cargó mal, con la donación a la vista en el
+     * depósito (un donante cargó "Abrigo" y eran botellas de agua). Antes solo se
+     * podía corregir un bien sin cambiar la subcategoría, y para lo demás había que
+     * darla de baja y que la persona la cargara de nuevo.
+     *
+     * Reemplaza todos los bienes por los nuevos, que pueden ser de otra subcategoría:
+     * la donación pasa a ser de esa. Las reglas de la segmentación se mantienen (todos
+     * de la misma subcategoría, tipo y vencimiento o estado); si se mezclaron cosas
+     * distintas, primero se reparte y después se corrige cada parte.
+     *
+     * La corrección queda en el historial como un movimiento más, sin cambio de
+     * estado, con cómo estaba antes y el motivo. El evento hace que se descarten las
+     * candidatas calculadas con los datos viejos.
+     */
+    public void corregirDatos(List<Bien> nuevos, String motivo) {
+        if (!estaEnEstado(EN_DEPOSITO)) {
+            throw new DonacionNoModificableException(id, estadoNombre);
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw new FaltaJustificacionException("Indicá el motivo de la corrección: queda en el historial.");
+        }
+        if (nuevos == null || nuevos.isEmpty()) {
+            throw new DonacionSinBienesException(id);
+        }
+        Bien.ClaveDeSegmentacion clave = nuevos.getFirst().claveDeSegmentacion();
+        if (nuevos.stream().anyMatch(bien -> !bien.claveDeSegmentacion().equals(clave))) {
+            throw new CorreccionInvalidaException("Los bienes de una donación tienen que ser de la misma "
+                    + "subcategoría y tener el mismo vencimiento o estado. Si se mezclaron cosas distintas, "
+                    + "repartí la donación y corregí cada parte.");
+        }
+        Subcategoria anterior = subcategoria;
+        String antes = resumen();
+        Subcategoria nueva = nuevos.getFirst().getSubcategoria();
+        String cambio = anterior != null && !anterior.equals(nueva)
+                ? anterior.getTipo() + " → " + nueva.getTipo() + ". " : "";
+        String justificacion = cambio + "Antes: " + antes + ". Motivo: " + motivo.strip();
+
+        bienes.clear();
+        bienes.addAll(nuevos);
+        this.subcategoria = nueva;
+        historialEstados.add(CambioEstado.de(getEstado(), getEstado(), CORRECCION_DE_DATOS, justificacion));
+        registrarEvento(new DonacionCorregida(id, idDonante));
     }
 
     private int posicionDelBien(UUID idBien) {

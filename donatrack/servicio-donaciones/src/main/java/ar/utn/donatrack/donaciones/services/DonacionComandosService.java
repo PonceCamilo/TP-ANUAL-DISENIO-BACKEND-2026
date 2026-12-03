@@ -3,6 +3,7 @@ package ar.utn.donatrack.donaciones.services;
 import ar.utn.donatrack.donaciones.dtos.request.AsignacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.CambioEstadoRequestDTO;
+import ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.DivisionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.response.DonacionResponseDTO;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioDonaciones;
@@ -70,6 +71,18 @@ public class DonacionComandosService {
     }
 
     /**
+     * Entrega 7: corrige los datos de una donación en depósito, incluso la
+     * subcategoría (ver Donacion.corregirDatos). Al guardar, el oyente de la
+     * corrección saca de la bandeja las candidatas calculadas con los datos viejos.
+     */
+    public DonacionResponseDTO corregirDatos(UUID id, CorreccionDonacionRequestDTO dto) {
+        Donacion donacion = validador.validarYObtenerDonacion(id);
+        donacion.corregirDatos(dto.getBienes().stream().map(mapper::toBien).toList(), dto.getMotivo());
+        repositorio.guardar(donacion);
+        return mapper.toDTO(donacion);
+    }
+
+    /**
      * Endpoint anterior (PATCH /donaciones/{id}/bien): reemplazaba siempre el
      * primer bien. Ahora solo funciona si la donación tiene un único bien; con
      * varios hay que indicar cuál.
@@ -95,11 +108,11 @@ public class DonacionComandosService {
     /**
      * Baja lógica: la donación queda guardada con su historial y desaparece de las
      * consultas. Al guardarla se descuenta su recepción, y su ranking sale de la
-     * bandeja por el evento de baja.
+     * bandeja por el evento de baja. Entrega 7: con motivo obligatorio.
      */
-    public void eliminar(UUID id) {
+    public void darDeBaja(UUID id, String motivo) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
-        donacion.darDeBaja();
+        donacion.darDeBaja(motivo);
         repositorio.guardar(donacion);
     }
 }

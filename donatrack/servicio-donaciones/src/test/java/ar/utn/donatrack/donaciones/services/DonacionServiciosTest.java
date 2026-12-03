@@ -716,11 +716,11 @@ class DonacionServiciosTest {
         }
 
         @Test
-        @DisplayName("eliminar() valida que la donación exista antes de borrarla")
+        @DisplayName("darDeBaja() valida que la donación exista antes de borrarla")
         void eliminaLaDonacion() {
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
-            comandos.eliminar(donacion.getId());
+            comandos.darDeBaja(donacion.getId(), "Llegó rota");
 
             // Baja lógica: se guarda la donación marcada, no se borra.
             assertThat(donacion.estaDadaDeBaja()).isTrue();
@@ -728,22 +728,59 @@ class DonacionServiciosTest {
         }
 
         @Test
-        @DisplayName("eliminar() deja el evento de baja (su ranking sale de la bandeja)")
+        @DisplayName("darDeBaja() deja el evento de baja con el motivo (su ranking sale de la bandeja)")
         void eliminarDejaElEventoDeBaja() {
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
-            comandos.eliminar(donacion.getId());
+            comandos.darDeBaja(donacion.getId(), "Llegó rota");
 
-            assertThat(eventos(donacion, DonacionDadaDeBaja.class)).containsExactly(new DonacionDadaDeBaja(donacion.getId()));
+            assertThat(eventos(donacion, DonacionDadaDeBaja.class))
+                    .containsExactly(new DonacionDadaDeBaja(donacion.getId(), "Llegó rota"));
         }
 
         @Test
-        @DisplayName("eliminar() lanza 404 y no borra nada si la donación no existe")
+        @DisplayName("Entrega 7: darDeBaja() sin motivo no guarda nada (400)")
+        void bajaSinMotivo() {
+            when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
+
+            assertThatThrownBy(() -> comandos.darDeBaja(donacion.getId(), " "))
+                    .isInstanceOf(ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.FaltaJustificacionException.class);
+            verify(repositorio, never()).guardar(any());
+        }
+
+        @Test
+        @DisplayName("Entrega 7: corregirDatos() reemplaza los bienes, cambia la subcategoría y guarda")
+        void corrigeLosDatos() {
+            when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
+            BienRequestDTO agua = new BienRequestDTO();
+            agua.setSubcategoria("Agua");
+            agua.setDescripcion("Agua mineral");
+            agua.setCantidad(new BigDecimal("6.5"));
+            agua.setUnidad("litros");
+            agua.setFechaVencimiento(LocalDate.of(2099, 5, 1));
+            ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO dto =
+                    new ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO();
+            dto.setBienes(List.of(agua));
+            dto.setMotivo("Eran botellas de agua");
+
+            DonacionResponseDTO respuesta = comandos.corregirDatos(donacion.getId(), dto);
+
+            assertThat(donacion.getSubcategoria().getTipo()).isEqualTo("Agua");
+            assertThat(respuesta.getBienes()).singleElement().satisfies(bien -> {
+                assertThat(bien.getUnidad()).isEqualTo("litros");
+                assertThat(bien.getTipo()).isEqualTo(ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien.PERECIBLE);
+            });
+            assertThat(respuesta.getHistorialEstados().getLast().getNombreTransicion()).isEqualTo("Corrección de datos");
+            verify(repositorio).guardar(donacion);
+        }
+
+        @Test
+        @DisplayName("darDeBaja() lanza 404 y no borra nada si la donación no existe")
         void eliminarInexistente() {
             UUID idInexistente = UUID.randomUUID();
             when(repositorio.buscarPorId(idInexistente)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> comandos.eliminar(idInexistente))
+            assertThatThrownBy(() -> comandos.darDeBaja(idInexistente, "Llegó rota"))
                     .isInstanceOf(DonacionNoEncontradaException.class);
             verify(repositorio, never()).guardar(any());
         }

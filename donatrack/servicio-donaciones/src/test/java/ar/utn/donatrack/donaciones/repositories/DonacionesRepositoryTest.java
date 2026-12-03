@@ -373,7 +373,7 @@ class DonacionesRepositoryTest {
             asignar(donacion, comedor, hoy);
 
             Donacion actual = repositorio.buscarPorId(donacion.getId()).orElseThrow();
-            actual.darDeBaja();
+            actual.darDeBaja("Llegó rota");
             repositorio.guardar(actual);
             jpa.flush();
             em.clear();
@@ -412,7 +412,7 @@ class DonacionesRepositoryTest {
             Donacion donacion = guardadaEnDeposito();
             asignar(donacion, comedor, hoy);
             Donacion actual = repositorio.buscarPorId(donacion.getId()).orElseThrow();
-            actual.darDeBaja();
+            actual.darDeBaja("Llegó rota");
             repositorio.guardar(actual);
             jpa.flush();
             em.clear();

@@ -143,6 +143,7 @@ entity donacion {
   fecha_asignacion : date <<IX>>
   fecha_entrega : timestamp(6) <<IX, D>>
   fecha_baja : timestamp(6)
+  motivo_baja : varchar(500)
   subcategoria_tipo : varchar(255) <<D>>
   subcategoria_tipo_normalizado : varchar(255) <<IX, D>>
   id_donante : uuid <<IX>>
@@ -298,6 +299,7 @@ legend right
   version: bloqueo optimista en las raíces de agregado (donacion, persona_donante,
              entidad_beneficiaria); una modificación concurrente responde 409
   donacion.fecha_baja: baja lógica; las consultas solo ven las que no tienen fecha de baja
+  donacion.motivo_baja: por qué se dio de baja (obligatorio desde la Entrega 7, V9)
   medio_de_contacto.predeterminado: el contacto preferido de la persona, dentro de su lista
   Borrar una persona o entidad con donaciones se rechaza con 409 (no hay FK hacia donacion)
   ----
