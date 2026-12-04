@@ -2,6 +2,7 @@ package ar.utn.donatrack.logisticaexterna.controllers;
 
 import ar.utn.donatrack.logisticaexterna.dtos.CrearEnvioRequest;
 import ar.utn.donatrack.logisticaexterna.dtos.DespacharRequest;
+import ar.utn.donatrack.logisticaexterna.dtos.EntregarRequest;
 import ar.utn.donatrack.logisticaexterna.dtos.EnvioResponse;
 import ar.utn.donatrack.logisticaexterna.dtos.FallarRequest;
 import ar.utn.donatrack.logisticaexterna.services.EnvioService;
@@ -80,15 +81,18 @@ public class EnviosController {
 
     @Operation(
             summary = "Confirmar entrega",
+            description = "La cierra la entidad, con al menos una foto. Sin fotos no cambia el estado.",
             responses = {
                     @ApiResponse(responseCode = "200", description = "Envío entregado"),
+                    @ApiResponse(responseCode = "400", description = "Faltan las fotos"),
                     @ApiResponse(responseCode = "404", description = "Envío no encontrado"),
                     @ApiResponse(responseCode = "409", description = "El envío no está EN_CAMINO")
             }
     )
     @PostMapping("/{trackingId}/entrega")
-    public ResponseEntity<EnvioResponse> entregar(@PathVariable String trackingId) {
-        return ResponseEntity.ok(envioService.entregar(trackingId));
+    public ResponseEntity<EnvioResponse> entregar(@PathVariable String trackingId,
+                                                  @Valid @RequestBody EntregarRequest request) {
+        return ResponseEntity.ok(envioService.entregar(trackingId, request.fotos()));
     }
 
     @Operation(

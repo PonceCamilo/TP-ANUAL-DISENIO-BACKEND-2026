@@ -6,11 +6,14 @@ import ar.utn.donatrack.logisticaexterna.dtos.EventoEnvio;
 import ar.utn.donatrack.logisticaexterna.exceptions.EnvioNoEncontradoException;
 import ar.utn.donatrack.logisticaexterna.integracion.WebhookEventosNotifier;
 import ar.utn.donatrack.logisticaexterna.models.Envio;
+import ar.utn.donatrack.logisticaexterna.models.EstadoEnvio;
 import ar.utn.donatrack.logisticaexterna.repositories.EnvioRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -22,16 +25,22 @@ public class EnvioService {
     private final WebhookEventosNotifier notifier;
     private final String baseTrackingUrl;
     private final int diasEstimadosEntrega;
+    private final double depositoLatitud;
+    private final double depositoLongitud;
 
     public EnvioService(
             EnvioRepository repositorio,
             WebhookEventosNotifier notifier,
             @Value("${logistica-externa.tracking-base-url:http://localhost:8086/api/v1/envios/}") String baseTrackingUrl,
-            @Value("${logistica-externa.dias-estimados-entrega:2}") int diasEstimadosEntrega) {
+            @Value("${logistica-externa.dias-estimados-entrega:2}") int diasEstimadosEntrega,
+            @Value("${logistica-externa.deposito.latitud:-34.6037}") double depositoLatitud,
+            @Value("${logistica-externa.deposito.longitud:-58.3816}") double depositoLongitud) {
         this.repositorio = repositorio;
         this.notifier = notifier;
         this.baseTrackingUrl = baseTrackingUrl;
         this.diasEstimadosEntrega = diasEstimadosEntrega;
+        this.depositoLatitud = depositoLatitud;
+        this.depositoLongitud = depositoLongitud;
     }
 
     /** El alta no dispara webhook: el cliente ya recibe el tracking en la respuesta. */
@@ -55,11 +64,27 @@ public class EnvioService {
     }
 
     public EnvioResponse despachar(String trackingId, String vehiculo) {
-        return transicionar(trackingId, envio -> envio.despachar(vehiculo));
+        return transicionar(trackingId, envio -> {
+            envio.despachar(vehiculo);
+            envio.ubicar(depositoLatitud, depositoLongitud);
+        });
     }
 
-    public EnvioResponse entregar(String trackingId) {
-        return transicionar(trackingId, Envio::entregar);
+    /** Los que siguen aceptados desde hace al menos `espera`. Lo usa el reloj. */
+    public int despacharVencidos(Duration espera, String vehiculo) {
+        LocalDateTime limite = LocalDateTime.now().minus(espera);
+        int cantidad = 0;
+        for (Envio envio : repositorio.buscarTodos()) {
+            if (envio.getEstado() == EstadoEnvio.ACEPTADO && !envio.fechaUltimoCambio().isAfter(limite)) {
+                despachar(envio.getTrackingId(), vehiculo);
+                cantidad++;
+            }
+        }
+        return cantidad;
+    }
+
+    public EnvioResponse entregar(String trackingId, List<String> fotos) {
+        return transicionar(trackingId, envio -> envio.entregar(fotos));
     }
 
     public EnvioResponse fallar(String trackingId, String motivo) {
@@ -87,7 +112,8 @@ public class EnvioService {
                 envio.getVehiculo(),
                 envio.getMotivoFallo(),
                 trackingUrl(envio),
-                envio.fechaUltimoCambio());
+                envio.fechaUltimoCambio(),
+                envio.getFotos());
     }
 
     private EnvioResponse aResponse(Envio envio) {

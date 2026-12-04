@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -22,7 +23,7 @@ class EnvioTest {
         Envio envio = nuevoEnvio();
 
         envio.despachar("AB123CD");
-        envio.entregar();
+        envio.entregar(List.of("https://fotos.example/a.jpg"));
 
         assertThat(envio.getEstado()).isEqualTo(EstadoEnvio.ENTREGADO);
         assertThat(envio.getVehiculo()).isEqualTo("AB123CD");
@@ -51,7 +52,8 @@ class EnvioTest {
     void entregarSinDespachar() {
         Envio envio = nuevoEnvio();
 
-        assertThatThrownBy(envio::entregar).isInstanceOf(TransicionEnvioIlegalException.class);
+        assertThatThrownBy(() -> envio.entregar(List.of("https://fotos.example/a.jpg")))
+                .isInstanceOf(TransicionEnvioIlegalException.class);
         assertThat(envio.getEstado()).isEqualTo(EstadoEnvio.ACEPTADO);
     }
 
@@ -60,9 +62,19 @@ class EnvioTest {
     void entregadoEsTerminal() {
         Envio envio = nuevoEnvio();
         envio.despachar("AB123CD");
-        envio.entregar();
+        envio.entregar(List.of("https://fotos.example/a.jpg"));
 
         assertThatThrownBy(() -> envio.despachar("AB123CD")).isInstanceOf(TransicionEnvioIlegalException.class);
         assertThatThrownBy(() -> envio.fallar("x")).isInstanceOf(TransicionEnvioIlegalException.class);
+    }
+
+    @Test
+    @DisplayName("Entregar sin fotos no cambia el estado")
+    void entregarSinFotos() {
+        Envio envio = nuevoEnvio();
+        envio.despachar("AB123CD");
+
+        assertThatThrownBy(() -> envio.entregar(List.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThat(envio.getEstado()).isEqualTo(EstadoEnvio.EN_CAMINO);
     }
 }

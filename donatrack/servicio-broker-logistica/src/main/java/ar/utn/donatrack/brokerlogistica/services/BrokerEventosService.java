@@ -80,7 +80,8 @@ public class BrokerEventosService {
                         idDonacion,
                         uuidDerivado("vehiculo-externo:" + vehiculo),
                         vehiculo,
-                        evento.ocurridoEn() != null ? evento.ocurridoEn() : LocalDateTime.now()));
+                        evento.ocurridoEn() != null ? evento.ocurridoEn() : LocalDateTime.now(),
+                        evento.fotos() == null ? List.of() : evento.fotos()));
             }
             case "FALLIDO" -> donacionesClient.reenviar(DonacionesClient.ENTREGA_FALLIDA, new EntregaFallidaCallback(
                     idDonacion,

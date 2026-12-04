@@ -1,6 +1,7 @@
 package ar.utn.donatrack.logisticaexterna.dtos;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Payload del webhook que este proveedor envía en cada cambio de estado.
@@ -15,5 +16,6 @@ public record EventoEnvio(
         String vehiculo,
         String motivo,
         String trackingUrl,
-        LocalDateTime ocurridoEn) {
+        LocalDateTime ocurridoEn,
+        List<String> fotos) {
 }
