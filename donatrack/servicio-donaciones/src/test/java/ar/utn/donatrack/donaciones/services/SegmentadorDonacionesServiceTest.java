@@ -67,6 +67,9 @@ class SegmentadorDonacionesServiceTest {
     @Mock
     private PersonasValidator personasValidator;
 
+    @Mock
+    private CatalogoSubcategoriasService catalogo;
+
     @Spy
     private DonacionMapper mapper = new DonacionMapper();
 

@@ -36,28 +36,39 @@ import java.util.stream.Stream;
  *
  * Las subcategorías conocidas se comparan normalizadas (sin acentos ni mayúsculas),
  * igual que Subcategoria.
+ *
+ * Además de las listas de acá, conoce las del catálogo de subcategorías (tabla
+ * subcategoria_catalogo, ver SubcategoriaDelCatalogo): las que se agregan al donar o al
+ * cargar una necesidad eligiendo "Otro" dentro de una categoría. Las carga
+ * CatalogoSubcategoriasService con conocer(), al arrancar, cada vez que se agrega o se
+ * borra una y cada minuto (por si la agregó otra instancia). Las borradas se siguen
+ * conociendo: las donaciones que ya las usan no cambian de categoría.
  */
 public enum Categoria {
 
     ALIMENTOS("Alimentos", TipoBien.PERECIBLE, List.of(Unidades.KG),
             "alimentos", "alimento", "alimentos no perecederos", "comida", "mercaderia", "arroz", "fideos",
             "fideos secos", "harina", "azucar", "yerba", "legumbres", "lentejas", "porotos", "polenta",
-            "conservas", "enlatados", "galletitas", "cereales", "carne", "verduras", "frutas"),
+            "conservas", "enlatados", "galletitas", "cereales", "carne", "verduras", "frutas", "huevos"),
     BEBIDAS("Bebidas y líquidos", TipoBien.PERECIBLE, List.of(Unidades.LITROS),
-            "bebidas", "bebida", "liquidos", "agua", "leche", "aceite", "jugo", "jugos", "gaseosa", "gaseosas"),
+            "bebidas", "bebida", "liquidos", "agua", "aguas", "leche", "leches", "aceite", "jugo", "jugos", "gaseosa",
+            "gaseosas"),
     MEDICAMENTOS("Medicamentos", TipoBien.PERECIBLE, List.of(Unidades.UNIDADES),
-            "medicamentos", "medicamento", "remedios"),
+            "medicamentos", "medicamento", "remedios", "analgesicos", "antiinflamatorios", "antihistaminicos",
+            "antisepticos"),
     ROPA("Ropa y abrigo", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
             "abrigo", "ropa", "ropa de abrigo", "vestimenta", "prendas", "remeras", "pantalones", "camperas",
-            "buzos", "medias", "calzado", "zapatillas", "frazadas", "mantas", "ropa de cama"),
+            "buzos", "medias", "calzado", "zapatillas", "zapatos", "frazadas", "mantas", "ropa de cama"),
     UTILES_ESCOLARES("Útiles escolares", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
-            "utiles escolares", "utiles", "cuadernos", "lapices", "mochilas", "libros"),
+            "utiles escolares", "utiles", "cuadernos", "lapices", "mochila", "mochilas", "libros", "biromes",
+            "cartulinas"),
     HIGIENE("Higiene personal", TipoBien.GENERICO, List.of(Unidades.UNIDADES),
-            "higiene personal", "higiene", "jabon", "shampoo", "pasta dental", "panales", "toallitas", "limpieza"),
+            "higiene personal", "higiene", "jabon", "jabones", "shampoo", "acondicionador", "cremas", "pasta dental",
+            "panales", "toallitas", "limpieza"),
     JUGUETES("Juguetes", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
-            "juguetes", "juegos", "pelotas", "munecos"),
+            "juguetes", "juegos", "pelotas", "munecos", "rompecabezas", "juegos de mesa", "bloques de construccion"),
     MUEBLES("Muebles", TipoBien.CON_ESTADO, List.of(Unidades.UNIDADES),
-            "muebles", "mobiliario", "sillas", "mesas", "camas", "colchones", "armarios"),
+            "muebles", "mobiliario", "sillas", "mesas", "camas", "colchones", "armarios", "cajoneras", "bibliotecas"),
     /**
      * Lo que no está en ninguna lista. Como no se sabe qué es, acepta cualquier unidad
      * del sistema y pregunta si es nuevo o usado.
@@ -67,6 +78,12 @@ public enum Categoria {
     private static final Map<String, Categoria> POR_SUBCATEGORIA = Arrays.stream(values())
             .flatMap(categoria -> categoria.subcategorias.stream().map(sub -> Map.entry(sub, categoria)))
             .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+
+    /**
+     * Las subcategorías del catálogo (normalizadas) con su categoría, incluidas las
+     * borradas. Las reemplaza conocer(): se cambia el mapa entero, nunca se modifica.
+     */
+    private static volatile Map<String, Categoria> agregadas = Map.of();
 
     private final String nombre;
     private final TipoBien tipoDeBien;
@@ -95,14 +112,43 @@ public enum Categoria {
         return unidades;
     }
 
-    /** Las subcategorías conocidas, normalizadas. Vacía para OTROS. */
+    /**
+     * Las subcategorías conocidas, normalizadas: las de la lista de acá más las del
+     * catálogo que son de esta categoría. Para OTROS, solo las del catálogo.
+     */
     public Set<String> getSubcategorias() {
-        return subcategorias;
+        Map<String, Categoria> delCatalogo = agregadas;
+        if (delCatalogo.isEmpty()) {
+            return subcategorias;
+        }
+        return Stream.concat(subcategorias.stream(), delCatalogo.entrySet().stream()
+                        .filter(e -> e.getValue() == this && !POR_SUBCATEGORIA.containsKey(e.getKey()))
+                        .map(Map.Entry::getKey))
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** La categoría de una subcategoría escrita como sea. Desconocida o vacía: OTROS. */
     public static Categoria de(String subcategoria) {
-        return POR_SUBCATEGORIA.getOrDefault(NormalizadorTexto.normalizar(subcategoria), OTROS);
+        return registrada(subcategoria).orElse(OTROS);
+    }
+
+    /**
+     * La categoría de una subcategoría que ya se conoce (por la lista de acá o por el
+     * catálogo); vacío si nunca se usó. A diferencia de de(), distingue "es de OTROS
+     * porque así se agregó" de "no se conoce".
+     */
+    public static Optional<Categoria> registrada(String subcategoria) {
+        String normalizada = NormalizadorTexto.normalizar(subcategoria);
+        Categoria conocida = POR_SUBCATEGORIA.get(normalizada);
+        return Optional.ofNullable(conocida != null ? conocida : agregadas.get(normalizada));
+    }
+
+    /**
+     * Reemplaza las subcategorías del catálogo que se conocen (clave normalizada). Si
+     * una ya está en la lista de alguna categoría, gana la lista.
+     */
+    public static void conocer(Map<String, Categoria> delCatalogo) {
+        agregadas = Map.copyOf(delCatalogo);
     }
 
     public static Categoria de(Subcategoria subcategoria) {
@@ -118,9 +164,19 @@ public enum Categoria {
                 .findFirst();
     }
 
-    /** Todas las subcategorías conocidas de todas las categorías (para filtrar OTROS). */
+    /**
+     * Todas las subcategorías conocidas de las categorías que no son OTROS (para filtrar
+     * OTROS: lo que no está acá es de OTROS, también lo que se agregó en OTROS).
+     */
     public static Set<String> subcategoriasConocidas() {
-        return POR_SUBCATEGORIA.keySet();
+        Map<String, Categoria> delCatalogo = agregadas;
+        if (delCatalogo.isEmpty()) {
+            return POR_SUBCATEGORIA.keySet();
+        }
+        return Stream.concat(POR_SUBCATEGORIA.keySet().stream(), delCatalogo.entrySet().stream()
+                        .filter(e -> e.getValue() != OTROS && !POR_SUBCATEGORIA.containsKey(e.getKey()))
+                        .map(Map.Entry::getKey))
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     /** Si la unidad (en cualquiera de sus formas: kilo, Kg, litro, unidad…) va con esta categoría. */

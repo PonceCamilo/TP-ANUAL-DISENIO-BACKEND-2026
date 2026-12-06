@@ -125,6 +125,12 @@ public class DonacionesRepository implements RepositorioDonaciones {
         return jpa.subcategoriasUsadas();
     }
 
+    public Map<String, Long> contarPorSubcategoria() {
+        return jpa.totalesPorSubcategoria().stream().collect(Collectors.toMap(
+                DonacionJpaRepository.TotalPorSubcategoria::getSubcategoria,
+                DonacionJpaRepository.TotalPorSubcategoria::getTotal));
+    }
+
 
     /**
      * Suma o resta una recepción. Si la fila del día todavía no existe y hay que

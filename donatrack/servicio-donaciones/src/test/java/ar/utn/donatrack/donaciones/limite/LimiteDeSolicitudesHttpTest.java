@@ -5,6 +5,7 @@ import ar.utn.donatrack.donaciones.controllers.LogisticaEventosController;
 import ar.utn.donatrack.donaciones.controllers.PersonaDonanteController;
 import ar.utn.donatrack.donaciones.controllers.PublicoController;
 import ar.utn.donatrack.donaciones.seguridad.ControlDeAcceso;
+import ar.utn.donatrack.donaciones.services.CatalogoSubcategoriasService;
 import ar.utn.donatrack.donaciones.services.ConsultasPublicasService;
 import ar.utn.donatrack.donaciones.services.CsvImportService;
 import ar.utn.donatrack.donaciones.services.PersonaDonanteService;
@@ -51,6 +52,7 @@ class LimiteDeSolicitudesHttpTest {
     @MockitoBean private PersonaDonanteService donantes;
     @MockitoBean private CsvImportService importacion;
     @MockitoBean private ConsultasPublicasService publico;
+    @MockitoBean private CatalogoSubcategoriasService catalogo;
     @MockitoBean private ManejadorInicioDeRuta inicioDeRuta;
     @MockitoBean private ManejadorEntregaExitosa entregaExitosa;
     @MockitoBean private ManejadorEntregaFallida entregaFallida;

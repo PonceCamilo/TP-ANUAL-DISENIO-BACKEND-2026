@@ -46,6 +46,13 @@ public abstract class NecesidadRequestDTO {
     /** Lo que se necesita (sillas, ropa de abrigo, arroz…). Opcional. */
     private String subcategoria;
 
+    /**
+     * Opcional: la categoría que se eligió en el formulario (código o nombre). Igual que
+     * al donar: manda sobre la deducida, y una subcategoría nueva queda agregada al
+     * catálogo (ver CatalogoSubcategoriasService).
+     */
+    private String categoria;
+
     /** Entrega 7: con decimales si se mide en kilos o litros (12,5 litros), con hasta 2. */
     @NotNull(message = "La cantidad objetivo es obligatoria")
     @DecimalMin(value = "0", inclusive = false, message = "La cantidad objetivo debe ser mayor a 0")
@@ -65,7 +72,27 @@ public abstract class NecesidadRequestDTO {
             + "otros líquidos en litros, y la ropa, los muebles, los juguetes, los útiles, la higiene y los "
             + "medicamentos en unidades")
     public boolean isUnidadAcordeALaCategoria() {
-        return unidad == null || unidad.isBlank() || Categoria.de(subcategoria).admite(unidad);
+        return unidad == null || unidad.isBlank() || categoriaResuelta().admite(unidad);
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "la categoría no existe: usá un código de GET /publico/categorias (ALIMENTOS, BEBIDAS, "
+            + "MEDICAMENTOS, ROPA, UTILES_ESCOLARES, HIGIENE, JUGUETES, MUEBLES u OTROS)")
+    public boolean isCategoriaConocida() {
+        return categoria == null || categoria.isBlank() || Categoria.buscar(categoria).isPresent();
+    }
+
+    /** La categoría que se eligió, o null si no se indicó. */
+    @JsonIgnore
+    public Categoria categoriaIndicada() {
+        return categoria == null || categoria.isBlank() ? null : Categoria.buscar(categoria).orElse(null);
+    }
+
+    /** La categoría que se eligió o, si no se indicó, la de la subcategoría. */
+    @JsonIgnore
+    public Categoria categoriaResuelta() {
+        Categoria indicada = categoriaIndicada();
+        return indicada != null ? indicada : Categoria.de(subcategoria);
     }
 
     /**

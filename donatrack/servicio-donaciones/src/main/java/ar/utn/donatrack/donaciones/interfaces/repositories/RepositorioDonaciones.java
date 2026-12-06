@@ -68,4 +68,11 @@ public interface RepositorioDonaciones {
      * se escribieron. Sirven de catálogo para los filtros y formularios (Entrega 6).
      */
     List<String> subcategoriasUsadas();
+
+    /**
+     * Cuántas donaciones (sin contar las dadas de baja) hay de cada subcategoría, con la
+     * subcategoría normalizada como clave. Para que la administración vea qué usa cada
+     * una antes de borrarla del catálogo.
+     */
+    Map<String, Long> contarPorSubcategoria();
 }

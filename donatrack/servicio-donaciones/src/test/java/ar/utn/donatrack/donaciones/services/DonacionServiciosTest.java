@@ -88,6 +88,9 @@ import static org.mockito.Mockito.when;
 class DonacionServiciosTest {
 
     @Mock
+    private CatalogoSubcategoriasService catalogo;
+
+    @Mock
     private RepositorioDonaciones repositorio;
 
     @Mock
@@ -114,7 +117,8 @@ class DonacionServiciosTest {
                 repositorio,
                 donacionMapper,
                 new DonacionesValidator(repositorio),
-                new EntidadesBeneficiariasValidator(entidadesRepositorio));
+                new EntidadesBeneficiariasValidator(entidadesRepositorio),
+                catalogo);
         consultas = new DonacionConsultasService(
                 repositorio,
                 donacionMapper,

@@ -31,6 +31,7 @@ public class SegmentadorDonacionesService {
     private final ApplicationEventPublisher eventos;
     private final PersonasValidator personasValidator;
     private final DonacionMapper mapper;
+    private final CatalogoSubcategoriasService catalogo;
 
     /**
      * Registra una carga de donación: valida a la persona donante, segmenta los
@@ -44,6 +45,8 @@ public class SegmentadorDonacionesService {
         if (donante.estaBloqueada()) {
             throw new DonanteBloqueadoException(donante.getId());
         }
+        // Las subcategorías nuevas (elegidas con "Otro" dentro de una categoría) quedan en el catálogo.
+        catalogo.registrarBienes(dto.getBienes());
         CargaDonacion carga = mapper.toCargaDonacion(dto);
         List<Donacion> donaciones = carga.segmentar();
         donacionesRepository.cargarDonaciones(donaciones);

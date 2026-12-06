@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Arrays;
 
@@ -30,13 +31,27 @@ class MigracionesTest {
     @Autowired
     private Flyway flyway;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @Test
     @DisplayName("Se aplican todas las versiones en orden y Hibernate valida el esquema resultante")
     void aplicaTodasYValida() {
         MigrationInfo[] aplicadas = flyway.info().applied();
 
         assertThat(Arrays.stream(aplicadas).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertThat(flyway.info().pending()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("V10 carga el catálogo de subcategorías con las del formulario, cada una en su categoría")
+    void catalogoInicial() {
+        assertThat(jdbc.queryForObject("select count(*) from subcategoria_catalogo where visible", Integer.class))
+                .isEqualTo(37);
+        assertThat(jdbc.queryForObject("select categoria from subcategoria_catalogo where nombre_normalizado = 'aguas'",
+                String.class)).isEqualTo("BEBIDAS");
+        assertThat(jdbc.queryForObject("select nombre from subcategoria_catalogo where nombre_normalizado = 'munecos'",
+                String.class)).isEqualTo("Muñecos");
     }
 }

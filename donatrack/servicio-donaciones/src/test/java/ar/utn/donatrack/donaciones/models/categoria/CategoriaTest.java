@@ -1,11 +1,13 @@
 package ar.utn.donatrack.donaciones.models.categoria;
 
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -124,5 +126,62 @@ class CategoriaTest {
         assertThat(Categoria.buscar("Bebidas y liquidos")).contains(Categoria.BEBIDAS);
         assertThat(Categoria.buscar("UTILES_ESCOLARES")).contains(Categoria.UTILES_ESCOLARES);
         assertThat(Categoria.buscar("electrónica")).isEmpty();
+    }
+
+    @Nested
+    @DisplayName("También conoce las subcategorías del catálogo")
+    class DelCatalogo {
+
+        @AfterEach
+        void olvidar() {
+            Categoria.conocer(Map.of());
+        }
+
+        @Test
+        @DisplayName("una agregada en Bebidas se deduce como bebida y se filtra con las bebidas")
+        void agregada() {
+            assertThat(Categoria.registrada("Agua saborizada")).isEmpty();
+
+            Categoria.conocer(Map.of("agua saborizada", Categoria.BEBIDAS));
+
+            assertThat(Categoria.de("AGUA  Saborizada")).isEqualTo(Categoria.BEBIDAS);
+            assertThat(Categoria.registrada("agua saborizada")).contains(Categoria.BEBIDAS);
+            assertThat(Categoria.BEBIDAS.getSubcategorias()).contains("agua saborizada", "leche");
+            assertThat(Categoria.subcategoriasConocidas()).contains("agua saborizada");
+        }
+
+        @Test
+        @DisplayName("una agregada en Otros es de OTROS y el filtro de OTROS la sigue trayendo")
+        void enOtros() {
+            Categoria.conocer(Map.of("equipo de pesca", Categoria.OTROS));
+
+            assertThat(Categoria.de("Equipo de pesca")).isEqualTo(Categoria.OTROS);
+            assertThat(Categoria.registrada("Equipo de pesca")).contains(Categoria.OTROS);
+            assertThat(Categoria.OTROS.getSubcategorias()).containsExactly("equipo de pesca");
+            assertThat(Categoria.subcategoriasConocidas()).doesNotContain("equipo de pesca");
+        }
+
+        @Test
+        @DisplayName("si el catálogo contradice la lista de una categoría, gana la lista")
+        void ganaLaLista() {
+            Categoria.conocer(Map.of("leche", Categoria.ALIMENTOS));
+
+            assertThat(Categoria.de("Leche")).isEqualTo(Categoria.BEBIDAS);
+            assertThat(Categoria.ALIMENTOS.getSubcategorias()).doesNotContain("leche");
+        }
+
+        @Test
+        @DisplayName("las del selector del formulario están en su categoría")
+        void delSelector() {
+            assertThat(Categoria.de("Aguas")).isEqualTo(Categoria.BEBIDAS);
+            assertThat(Categoria.de("Leches")).isEqualTo(Categoria.BEBIDAS);
+            assertThat(Categoria.de("Huevos")).isEqualTo(Categoria.ALIMENTOS);
+            assertThat(Categoria.de("Antihistamínicos")).isEqualTo(Categoria.MEDICAMENTOS);
+            assertThat(Categoria.de("Zapatos")).isEqualTo(Categoria.ROPA);
+            assertThat(Categoria.de("Biromes")).isEqualTo(Categoria.UTILES_ESCOLARES);
+            assertThat(Categoria.de("Acondicionador")).isEqualTo(Categoria.HIGIENE);
+            assertThat(Categoria.de("Bloques de construcción")).isEqualTo(Categoria.JUGUETES);
+            assertThat(Categoria.de("Bibliotecas")).isEqualTo(Categoria.MUEBLES);
+        }
     }
 }

@@ -47,4 +47,14 @@ public interface DonacionJpaRepository extends JpaRepository<Donacion, UUID>, Jp
             + "where d.subcategoria.tipoNormalizado is not null and d.subcategoria.tipoNormalizado <> '' "
             + "group by d.subcategoria.tipoNormalizado order by min(d.subcategoria.tipo)")
     List<String> subcategoriasUsadas();
+
+    /** Cuántas donaciones hay por subcategoría normalizada (las dadas de baja no cuentan: @SQLRestriction). */
+    interface TotalPorSubcategoria {
+        String getSubcategoria();
+        Long getTotal();
+    }
+
+    @Query("select d.subcategoria.tipoNormalizado as subcategoria, count(d) as total from Donacion d "
+            + "where d.subcategoria.tipoNormalizado is not null group by d.subcategoria.tipoNormalizado")
+    List<TotalPorSubcategoria> totalesPorSubcategoria();
 }

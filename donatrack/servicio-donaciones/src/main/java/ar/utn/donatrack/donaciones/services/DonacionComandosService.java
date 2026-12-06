@@ -17,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -36,6 +37,7 @@ public class DonacionComandosService {
     private final DonacionMapper mapper;
     private final DonacionesValidator validador;
     private final EntidadesBeneficiariasValidator entidadesValidator;
+    private final CatalogoSubcategoriasService catalogo;
 
     /**
      * Cambio de estado manual. Lo que depende del cambio lo hacen los oyentes de
@@ -66,6 +68,7 @@ public class DonacionComandosService {
     public DonacionResponseDTO modificarBien(UUID id, UUID idBien, BienRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
         donacion.reemplazarBien(idBien, mapper.toBien(dto));
+        catalogo.registrarBienes(List.of(dto));
         repositorio.guardar(donacion);
         return mapper.toDTO(donacion);
     }
@@ -78,6 +81,8 @@ public class DonacionComandosService {
     public DonacionResponseDTO corregirDatos(UUID id, CorreccionDonacionRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
         donacion.corregirDatos(dto.getBienes().stream().map(mapper::toBien).toList(), dto.getMotivo());
+        // Si se corrigió a una subcategoría nueva (con "Otro"), queda en el catálogo.
+        catalogo.registrarBienes(dto.getBienes());
         repositorio.guardar(donacion);
         return mapper.toDTO(donacion);
     }
@@ -90,6 +95,7 @@ public class DonacionComandosService {
     public void modificarUnicoBien(UUID id, BienRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
         donacion.reemplazarUnicoBien(mapper.toBien(dto));
+        catalogo.registrarBienes(List.of(dto));
         repositorio.guardar(donacion);
     }
 

@@ -1,6 +1,7 @@
 package ar.utn.donatrack.donaciones.dtos;
 
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
 import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import jakarta.validation.ConstraintViolation;
@@ -160,5 +161,53 @@ class BienRequestDTOTest {
         LocalDate hoy = FechaHoraArgentina.hoy();
         assertThat(validar(arroz(null, hoy.minusDays(1)))).isNotEmpty();
         assertThat(validar(arroz(null, hoy))).isEmpty();
+    }
+
+    @Nested
+    @DisplayName("La categoría elegida en el formulario")
+    class CategoriaElegida {
+
+        private BienRequestDTO conCategoria(String categoria, String subcategoria, String unidad, Boolean esNuevo,
+                                            LocalDate vencimiento) {
+            BienRequestDTO dto = bien(subcategoria, unidad, esNuevo, vencimiento);
+            dto.setCategoria(categoria);
+            return dto;
+        }
+
+        @Test
+        @DisplayName("las subcategorías del selector ya se conocen: «Aguas» es una bebida y lleva fecha")
+        void delSelector() {
+            assertThat(validar(bien("Aguas", "litros", null, EN_UN_ANIO))).isEmpty();
+            assertThat(validar(bien("Huevos", "kg", null, EN_UN_ANIO))).isEmpty();
+            assertThat(validar(bien("Analgésicos", "unidades", null, EN_UN_ANIO))).isEmpty();
+            assertThat(validar(bien("Jabones", "unidades", null, null))).isEmpty();
+        }
+
+        @Test
+        @DisplayName("una subcategoría nueva toma los datos de la categoría elegida")
+        void nuevaEnSuCategoria() {
+            BienRequestDTO aguaSaborizada = conCategoria("BEBIDAS", "Agua saborizada", "litros", null, EN_UN_ANIO);
+
+            assertThat(validar(aguaSaborizada)).isEmpty();
+            assertThat(aguaSaborizada.tipoResuelto()).isEqualTo(TipoBien.PERECIBLE);
+            assertThat(aguaSaborizada.categoriaIndicada()).isEqualTo(Categoria.BEBIDAS);
+            assertThat(validar(bien("Agua saborizada", "litros", null, EN_UN_ANIO)))
+                    .as("sin categoría se deduce OTROS, que pide nuevo o usado").isNotEmpty();
+        }
+
+        @Test
+        @DisplayName("se acepta por código o por nombre, y una que no existe no pasa")
+        void codigoONombre() {
+            assertThat(validar(conCategoria("Bebidas y líquidos", "Soda", "litros", null, EN_UN_ANIO))).isEmpty();
+            assertThat(falla(validar(conCategoria("ELECTRONICA", "Radio", "unidades", true, null)),
+                    "categoriaConocida")).isTrue();
+        }
+
+        @Test
+        @DisplayName("la unidad tiene que ir con la categoría elegida")
+        void unidadDeLaElegida() {
+            assertThat(falla(validar(conCategoria("BEBIDAS", "Soda", "kg", null, EN_UN_ANIO)),
+                    "unidadAcordeALaCategoria")).isTrue();
+        }
     }
 }

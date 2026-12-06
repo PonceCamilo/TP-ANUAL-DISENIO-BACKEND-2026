@@ -18,6 +18,7 @@ import ar.utn.donatrack.donaciones.dtos.response.EntidadBeneficiariaResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.PaginaResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.PersonaHumanaResponseDTO;
 import ar.utn.donatrack.donaciones.models.donante.Genero;
+import ar.utn.donatrack.donaciones.services.CatalogoSubcategoriasService;
 import ar.utn.donatrack.donaciones.services.ConsultasPublicasService;
 import ar.utn.donatrack.donaciones.services.CsvImportService;
 import ar.utn.donatrack.donaciones.services.DonacionComandosService;
@@ -101,6 +102,7 @@ class SeguridadHttpTest {
     @MockitoBean private ManejadorEntregaExitosa entregaExitosa;
     @MockitoBean private ManejadorEntregaFallida entregaFallida;
     @MockitoBean private ConsultasPublicasService publico;
+    @MockitoBean private CatalogoSubcategoriasService catalogo;
 
     private static final String EMAIL_DONANTE = "juan@example.com";
     private static final String EMAIL_ENTIDAD = "comedor@example.org";

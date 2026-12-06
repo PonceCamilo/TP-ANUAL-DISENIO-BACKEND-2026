@@ -4,7 +4,7 @@ import ar.utn.donatrack.donaciones.dtos.response.PaginaResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.publico.CategoriaPublicaDTO;
 import ar.utn.donatrack.donaciones.dtos.response.publico.DonacionEntregadaPublicaDTO;
 import ar.utn.donatrack.donaciones.dtos.response.publico.EntidadPublicaDTO;
-import ar.utn.donatrack.donaciones.models.categoria.Categoria;
+import ar.utn.donatrack.donaciones.services.CatalogoSubcategoriasService;
 import ar.utn.donatrack.donaciones.services.ConsultasPublicasService;
 import ar.utn.donatrack.donaciones.util.SolicitudPagina;
 import io.swagger.v3.oas.annotations.Operation;
@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -38,6 +37,7 @@ import java.util.UUID;
 public class PublicoController {
 
     private final ConsultasPublicasService publico;
+    private final CatalogoSubcategoriasService catalogo;
 
     @Operation(
             summary = "Donaciones entregadas (paginado)",
@@ -113,11 +113,12 @@ public class PublicoController {
             description = "Las categorías con las que se agrupan las subcategorías, la unidad en la que se mide "
                     + "cada una (los alimentos en kg, las bebidas y líquidos en litros, la ropa en unidades) y "
                     + "las subcategorías que reúne. Una subcategoría que no está en ninguna es de OTROS. "
-                    + "Con el código se filtra GET /donaciones?categoria=.",
+                    + "Con el código se filtra GET /donaciones?categoria=. En opciones van las subcategorías "
+                    + "que se ofrecen para elegir en los formularios, incluidas las que se agregaron con «Otro».",
             responses = @ApiResponse(responseCode = "200", description = "Categorías")
     )
     @GetMapping("/categorias")
     public ResponseEntity<List<CategoriaPublicaDTO>> categorias() {
-        return ResponseEntity.ok(Arrays.stream(Categoria.values()).map(CategoriaPublicaDTO::de).toList());
+        return ResponseEntity.ok(catalogo.categorias());
     }
 }

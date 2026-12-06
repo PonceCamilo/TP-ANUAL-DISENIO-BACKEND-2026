@@ -72,6 +72,9 @@ class EntidadesBeneficiariasServiceTest {
     @Mock
     private RepositorioDonaciones donaciones;
 
+    @Mock
+    private CatalogoSubcategoriasService catalogo;
+
     private EntidadesBeneficiariasService servicio;
 
     private EntidadBeneficiaria entidad;
@@ -83,7 +86,7 @@ class EntidadesBeneficiariasServiceTest {
         EntidadesBeneficiariasValidator validador = new EntidadesBeneficiariasValidator(repositorio);
 
         servicio = new EntidadesBeneficiariasService(repositorio, donaciones, validador, mapper,
-                MappersDePrueba.DIRECCIONES, MappersDePrueba.CONTACTOS, MappersDePrueba.REPRESENTANTES);
+                MappersDePrueba.DIRECCIONES, MappersDePrueba.CONTACTOS, MappersDePrueba.REPRESENTANTES, catalogo);
 
         entidad = EntidadBeneficiaria.builder()
                 .id(UUID.randomUUID())

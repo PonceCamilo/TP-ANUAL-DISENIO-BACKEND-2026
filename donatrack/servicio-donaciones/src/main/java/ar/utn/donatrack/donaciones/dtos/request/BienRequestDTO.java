@@ -55,10 +55,40 @@ public class BienRequestDTO {
     private Boolean esNuevo;
     private LocalDate fechaVencimiento;
 
-    /** El tipo indicado o, si no se indicó, el de la categoría de la subcategoría. */
+    /**
+     * Opcional: la categoría que se eligió en el formulario, por código (BEBIDAS) o por
+     * nombre ("Bebidas y líquidos"). Si viene, manda sobre la que se deduce de la
+     * subcategoría: así una subcategoría nueva ("Agua saborizada" dentro de Bebidas)
+     * lleva los datos de su categoría y queda agregada al catálogo para la próxima vez
+     * (ver CatalogoSubcategoriasService). Si la subcategoría ya es de otra categoría,
+     * se rechaza. Sin categoría, se deduce de la subcategoría como antes.
+     */
+    private String categoria;
+
+    /** La categoría que se eligió, o null si no se indicó (o no existe: ver isCategoriaConocida). */
+    @JsonIgnore
+    public Categoria categoriaIndicada() {
+        return categoria == null || categoria.isBlank() ? null : Categoria.buscar(categoria).orElse(null);
+    }
+
+    /** La categoría que se eligió o, si no se indicó, la de la subcategoría. */
+    @JsonIgnore
+    public Categoria categoriaResuelta() {
+        Categoria indicada = categoriaIndicada();
+        return indicada != null ? indicada : Categoria.de(subcategoria);
+    }
+
+    /** El tipo indicado o, si no se indicó, el de la categoría (elegida o deducida). */
     @JsonIgnore
     public TipoBien tipoResuelto() {
-        return tipo != null ? tipo : Categoria.de(subcategoria).getTipoDeBien();
+        return tipo != null ? tipo : categoriaResuelta().getTipoDeBien();
+    }
+
+    @JsonIgnore
+    @AssertTrue(message = "la categoría no existe: usá un código de GET /publico/categorias (ALIMENTOS, BEBIDAS, "
+            + "MEDICAMENTOS, ROPA, UTILES_ESCOLARES, HIGIENE, JUGUETES, MUEBLES u OTROS)")
+    public boolean isCategoriaConocida() {
+        return categoria == null || categoria.isBlank() || Categoria.buscar(categoria).isPresent();
     }
 
     /**
@@ -70,7 +100,7 @@ public class BienRequestDTO {
             + "medicamentos son PERECIBLE, la higiene es GENERICO y el resto es CON_ESTADO")
     public boolean isTipoAcordeALaCategoria() {
         return tipo == null || subcategoria == null || subcategoria.isBlank()
-                || tipo == Categoria.de(subcategoria).getTipoDeBien();
+                || tipo == categoriaResuelta().getTipoDeBien();
     }
 
     /**
@@ -95,7 +125,7 @@ public class BienRequestDTO {
             + "medicamentos en unidades")
     public boolean isUnidadAcordeALaCategoria() {
         return subcategoria == null || subcategoria.isBlank() || unidad == null || unidad.isBlank()
-                || Categoria.de(subcategoria).admite(unidad);
+                || categoriaResuelta().admite(unidad);
     }
 
     /**

@@ -39,6 +39,7 @@ public class EntidadesBeneficiariasService {
     private final DireccionMapper direcciones;
     private final ContactoMapper contactos;
     private final RepresentanteMapper representantes;
+    private final CatalogoSubcategoriasService catalogo;
 
     public EntidadBeneficiariaResponseDTO guardar(EntidadBeneficiariaRequestDTO dto) {
         EntidadBeneficiaria entidad = mapper.toModel(dto);
@@ -105,6 +106,7 @@ public class EntidadesBeneficiariasService {
 
         Necesidad nuevaNecesidad = dto.crear(FechaHoraArgentina.hoy());
         campaniaTarget.agregarNecesidad(nuevaNecesidad);
+        catalogo.registrar(dto.getSubcategoria(), dto.categoriaIndicada());
 
         repositorio.guardar(entidad);
 
@@ -135,6 +137,7 @@ public class EntidadesBeneficiariasService {
 
         // Rechaza el cambio de tipo (EXTRAORDINARIA <-> RECURRENTE)
         dto.aplicarEn(necesidad);
+        catalogo.registrar(dto.getSubcategoria(), dto.categoriaIndicada());
 
         repositorio.guardar(entidad);
 
