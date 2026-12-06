@@ -104,6 +104,20 @@ services:
       zipkin:
         condition: service_started
 
+  servicio-incentivos:
+    restart: unless-stopped
+    labels:
+      autoheal: "true"
+      donatrack.logs: "true"
+    environment:
+      ZIPKIN_URL: http://zipkin:9411/api/v2/spans
+      TRACING_PROBABILIDAD: "1.0"
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: logstash
+    stop_grace_period: 30s
+    depends_on:
+      zipkin:
+        condition: service_started
+
   # La base de Logística: si el proceso de Mongo se cae, Docker lo vuelve a levantar.
   # Ya tiene healthcheck (primario y aceptando escrituras); el autoheal lo reinicia si
   # queda colgado.
