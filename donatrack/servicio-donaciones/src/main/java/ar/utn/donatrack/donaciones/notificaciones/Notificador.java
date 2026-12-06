@@ -88,23 +88,45 @@ public class Notificador {
     }
 
     /**
-     * Entrega 6: con logística propia el enlace va al mapa del front (el que
-     * mandaba logística apuntaba a un dominio que no existe). La persona donante
-     * lo abre con su donación, que el front verifica antes de mostrar la ruta. Con
-     * el proveedor externo queda el seguimiento que da ese proveedor.
+     * El enlace del aviso es siempre una página del front, nunca la API del proveedor.
+     * Con logística propia va al mapa de la ruta; la persona donante lo abre con su
+     * donación, que el front verifica antes de mostrarla. Con logística externa va al
+     * mapa del envío ({@code /tracking/envio/{seguimiento}?donacion=}). Donante y
+     * entidad llevan el id de la donación: el front exige sesión y comprueba que
+     * quien abre sea el dueño. {@code urlProveedor} es la ficha JSON del externo
+     * (la sigue usando el mapa por detrás) y no se escribe en el aviso.
      */
     public void inicioDeRuta(PersonaDonante donante, EntidadBeneficiaria entidad, Donacion donacion,
                              UUID idRuta, String urlProveedor) {
         boolean propia = donacion.getProveedorLogistica() == null
                 || donacion.getProveedorLogistica() == ProveedorLogistica.DONATRACK;
         String base = propiedades.notificaciones().urlFrontend().replaceAll("/+$", "");
-        String paraLaEntidad = propia ? base + "/tracking/ruta/" + idRuta : urlProveedor;
-        String paraLaPersona = propia ? paraLaEntidad + "?donacion=" + donacion.getId() : urlProveedor;
+        String paraLaEntidad = propia
+                ? base + "/tracking/ruta/" + idRuta
+                : mapaDelEnvioExterno(base, donacion);
+        String paraLaPersona = propia && paraLaEntidad != null
+                ? paraLaEntidad + "?donacion=" + donacion.getId()
+                : paraLaEntidad;
         String que = donacion.resumen();
-        enviar(destinoDe(entidad), "El camión con tu donación (" + que + ") está en camino. "
-                + "Podés seguir la entrega en tiempo real: " + paraLaEntidad);
-        enviar(destinoDe(donante), "Tu donación (" + que + ") está siendo entregada. "
-                + "Seguí el recorrido en tiempo real: " + paraLaPersona);
+        enviar(destinoDe(entidad), avisoDeSalida(
+                "El camión con tu donación (" + que + ") está en camino.",
+                "Podés seguir la entrega en tiempo real: ", paraLaEntidad));
+        enviar(destinoDe(donante), avisoDeSalida(
+                "Tu donación (" + que + ") está siendo entregada.",
+                "Seguí el recorrido en tiempo real: ", paraLaPersona));
+    }
+
+    /** Página del front para un envío externo. Null si todavía no hay id de seguimiento. */
+    private static String mapaDelEnvioExterno(String base, Donacion donacion) {
+        String seguimiento = donacion.getIdSeguimientoLogistica();
+        if (seguimiento == null || seguimiento.isBlank()) {
+            return null;
+        }
+        return base + "/tracking/envio/" + seguimiento + "?donacion=" + donacion.getId();
+    }
+
+    private static String avisoDeSalida(String texto, String introduccion, String link) {
+        return link == null ? texto : texto + " " + introduccion + link;
     }
 
     public void entregaExitosa(PersonaDonante donante, EntidadBeneficiaria entidad, String comprobante) {
