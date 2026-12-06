@@ -17,6 +17,7 @@ import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioDonaciones
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioEntidadesBeneficiarias;
 import ar.utn.donatrack.donaciones.mappers.EntidadBeneficiariaMapper;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
+import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.entidad.necesidad.Campania;
 import ar.utn.donatrack.donaciones.models.entidad.necesidad.Necesidad;
 import ar.utn.donatrack.donaciones.validations.entidades.EntidadesBeneficiariasValidator;
@@ -104,9 +105,10 @@ public class EntidadesBeneficiariasService {
 
         Campania campaniaTarget = validador.validarYObtenerCampania(entidad, campaniaId);
 
+        // Una subcategoría escrita con "Otro" queda propuesta (en la lista, si la carga la administración).
+        catalogo.registrar(dto.getSubcategoria(), dto.categoriaIndicada()).ifPresent(dto::setSubcategoria);
         Necesidad nuevaNecesidad = dto.crear(FechaHoraArgentina.hoy());
         campaniaTarget.agregarNecesidad(nuevaNecesidad);
-        catalogo.registrar(dto.getSubcategoria(), dto.categoriaIndicada());
 
         repositorio.guardar(entidad);
 
@@ -135,9 +137,13 @@ public class EntidadesBeneficiariasService {
         Campania campania = validador.validarYObtenerCampania(entidad, campaniaId);
         Necesidad necesidad = validador.validarYObtenerNecesidad(campania, necesidadId);
 
+        // La subcategoría que ya tenía no se vuelve a evaluar: editar otro dato no aprueba una propuesta.
+        if (necesidad.getSubcategoria() == null
+                || !necesidad.getSubcategoria().coincideCon(new Subcategoria(dto.getSubcategoria()))) {
+            catalogo.registrar(dto.getSubcategoria(), dto.categoriaIndicada()).ifPresent(dto::setSubcategoria);
+        }
         // Rechaza el cambio de tipo (EXTRAORDINARIA <-> RECURRENTE)
         dto.aplicarEn(necesidad);
-        catalogo.registrar(dto.getSubcategoria(), dto.categoriaIndicada());
 
         repositorio.guardar(entidad);
 

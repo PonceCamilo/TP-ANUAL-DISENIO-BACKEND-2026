@@ -131,6 +131,11 @@ public class DonacionesRepository implements RepositorioDonaciones {
                 DonacionJpaRepository.TotalPorSubcategoria::getTotal));
     }
 
+    @Override
+    public List<Donacion> conSubcategoria(String subcategoriaNormalizada) {
+        return jpa.conSubcategoria(subcategoriaNormalizada);
+    }
+
 
     /**
      * Suma o resta una recepción. Si la fila del día todavía no existe y hay que

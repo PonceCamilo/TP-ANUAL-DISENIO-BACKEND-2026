@@ -32,6 +32,7 @@ public class DonacionMapper {
                 .fechaDonacion(donacion.getFechaDonacion())
                 .subcategoria(donacion.getSubcategoria() != null ? donacion.getSubcategoria().getTipo() : null)
                 .categoria(Categoria.de(donacion.getSubcategoria()).name())
+                .subcategoriaPropuesta(Categoria.esPropuesta(donacion.getSubcategoria()))
                 .estado(donacion.getEstado().nombre())
                 .proveedorLogistica(donacion.getProveedorLogistica())
                 .idSeguimientoLogistica(donacion.getIdSeguimientoLogistica())

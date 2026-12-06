@@ -109,4 +109,9 @@ public abstract class Bien {
 
     /** Entrega 6: el mismo bien con otra cantidad (para dividir una donación). */
     public abstract Bien copiaCon(BigDecimal cantidad);
+
+    /** La administración unificó su subcategoría con otra existente (ver Donacion.cambiarSubcategoria). */
+    public void cambiarSubcategoria(Subcategoria nueva) {
+        this.subcategoria = nueva;
+    }
 }

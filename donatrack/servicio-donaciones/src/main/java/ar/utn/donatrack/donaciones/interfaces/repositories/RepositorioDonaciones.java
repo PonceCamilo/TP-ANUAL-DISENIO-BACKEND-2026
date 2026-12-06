@@ -75,4 +75,7 @@ public interface RepositorioDonaciones {
      * una antes de borrarla del catálogo.
      */
     Map<String, Long> contarPorSubcategoria();
+
+    /** Las donaciones de esa subcategoría (normalizada), para unificarla con otra. */
+    List<Donacion> conSubcategoria(String subcategoriaNormalizada);
 }

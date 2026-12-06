@@ -470,6 +470,24 @@ public class Donacion extends EntidadPersistible {
         registrarEvento(new DonacionCorregida(id, idDonante));
     }
 
+    /**
+     * La administración decidió que su subcategoría es la misma que otra existente (por
+     * ejemplo, una propuesta "Agua de coco" que pasa a "Aguas"). Cambia la de la donación
+     * y la de sus bienes en cualquier estado, porque es la misma cosa con otro nombre, y
+     * deja constancia en el historial. Como cambia con qué necesidades coincide, se
+     * descartan las candidatas calculadas antes (DonacionCorregida).
+     */
+    public void cambiarSubcategoria(Subcategoria nueva, String motivo) {
+        if (nueva == null || nueva.estaVacia() || nueva.coincideCon(subcategoria)) {
+            return;
+        }
+        String cambio = (subcategoria == null ? "" : subcategoria.getTipo()) + " → " + nueva.getTipo() + ". ";
+        bienes.forEach(bien -> bien.cambiarSubcategoria(nueva));
+        this.subcategoria = nueva;
+        historialEstados.add(CambioEstado.de(getEstado(), getEstado(), CORRECCION_DE_DATOS, cambio + motivo));
+        registrarEvento(new DonacionCorregida(id, idDonante));
+    }
+
     private int posicionDelBien(UUID idBien) {
         for (int i = 0; i < bienes.size(); i++) {
             if (bienes.get(i).getId().equals(idBien)) {

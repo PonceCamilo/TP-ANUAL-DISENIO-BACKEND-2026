@@ -5,6 +5,7 @@ import ar.utn.donatrack.donaciones.util.Pagina;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -34,4 +35,10 @@ public interface RepositorioEntidadesBeneficiarias {
      * en que se escribieron (Entrega 6: catálogo para filtros y formularios).
      */
     List<String> subcategoriasDeNecesidades();
+
+    /** Las entidades con alguna necesidad de esa subcategoría (normalizada), para unificarla con otra. */
+    List<EntidadBeneficiaria> conNecesidadesDe(String subcategoriaNormalizada);
+
+    /** Cuántas necesidades hay por subcategoría normalizada (para revisar las propuestas). */
+    Map<String, Long> contarNecesidadesPorSubcategoria();
 }

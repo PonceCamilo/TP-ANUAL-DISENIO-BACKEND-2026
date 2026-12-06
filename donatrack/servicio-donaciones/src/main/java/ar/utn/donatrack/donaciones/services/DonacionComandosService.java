@@ -67,8 +67,9 @@ public class DonacionComandosService {
     /** Corrige un bien puntual de la donación (ver Donacion.reemplazarBien para las reglas). */
     public DonacionResponseDTO modificarBien(UUID id, UUID idBien, BienRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
+        // Antes de armar el bien: si su subcategoría se unificó con otra, ya va con esa.
+        catalogo.registrarBienes(List.of(dto), donacion.getSubcategoria());
         donacion.reemplazarBien(idBien, mapper.toBien(dto));
-        catalogo.registrarBienes(List.of(dto));
         repositorio.guardar(donacion);
         return mapper.toDTO(donacion);
     }
@@ -80,9 +81,10 @@ public class DonacionComandosService {
      */
     public DonacionResponseDTO corregirDatos(UUID id, CorreccionDonacionRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
+        // Si se corrigió a una subcategoría que no está (con "Otro"), queda propuesta, o en la
+        // lista si corrige la administración. La que ya tenía no se vuelve a evaluar.
+        catalogo.registrarBienes(dto.getBienes(), donacion.getSubcategoria());
         donacion.corregirDatos(dto.getBienes().stream().map(mapper::toBien).toList(), dto.getMotivo());
-        // Si se corrigió a una subcategoría nueva (con "Otro"), queda en el catálogo.
-        catalogo.registrarBienes(dto.getBienes());
         repositorio.guardar(donacion);
         return mapper.toDTO(donacion);
     }
@@ -94,8 +96,8 @@ public class DonacionComandosService {
      */
     public void modificarUnicoBien(UUID id, BienRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
+        catalogo.registrarBienes(List.of(dto), donacion.getSubcategoria());
         donacion.reemplazarUnicoBien(mapper.toBien(dto));
-        catalogo.registrarBienes(List.of(dto));
         repositorio.guardar(donacion);
     }
 

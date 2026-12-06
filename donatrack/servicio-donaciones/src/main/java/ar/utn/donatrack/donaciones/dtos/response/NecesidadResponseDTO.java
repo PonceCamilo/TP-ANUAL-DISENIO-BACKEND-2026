@@ -23,6 +23,8 @@ public abstract class NecesidadResponseDTO {
     private final String subcategoria;
     /** Categoría deducida de la subcategoría (ver GET /publico/categorias): ALIMENTOS, ROPA, OTROS… */
     private final String categoria;
+    /** Si la subcategoría la escribió la entidad con "Otro" y espera la decisión de la administración. */
+    private final boolean subcategoriaPropuesta;
     private final BigDecimal cantidadObjetivo;
     private final String unidad;
     private final BigDecimal cantidadRecibida;

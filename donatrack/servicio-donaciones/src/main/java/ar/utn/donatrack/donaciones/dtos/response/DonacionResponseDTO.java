@@ -19,6 +19,11 @@ public class DonacionResponseDTO {
     private final String subcategoria;
     /** Categoría deducida de la subcategoría (ver GET /publico/categorias): ALIMENTOS, ROPA, OTROS… */
     private final String categoria;
+    /**
+     * Si la subcategoría la escribió la persona donante con "Otro" y espera que la
+     * administración la apruebe o la unifique con una existente (se muestra como "Otro").
+     */
+    private final boolean subcategoriaPropuesta;
     private final String estado;
 
     /** Proveedor de logística que tomó la entrega y su id de seguimiento; null si todavía no se despachó. */

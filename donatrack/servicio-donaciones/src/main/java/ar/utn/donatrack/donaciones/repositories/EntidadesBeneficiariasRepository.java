@@ -14,6 +14,8 @@ import lombok.RequiredArgsConstructor;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -66,5 +68,17 @@ public class EntidadesBeneficiariasRepository implements RepositorioEntidadesBen
 
     public List<String> subcategoriasDeNecesidades() {
         return jpa.subcategoriasDeNecesidades();
+    }
+
+    @Override
+    public List<EntidadBeneficiaria> conNecesidadesDe(String subcategoriaNormalizada) {
+        return jpa.conNecesidadesDe(subcategoriaNormalizada);
+    }
+
+    @Override
+    public Map<String, Long> contarNecesidadesPorSubcategoria() {
+        return jpa.necesidadesPorSubcategoria().stream().collect(Collectors.toMap(
+                EntidadBeneficiariaJpaRepository.TotalPorSubcategoria::getSubcategoria,
+                EntidadBeneficiariaJpaRepository.TotalPorSubcategoria::getTotal));
     }
 }

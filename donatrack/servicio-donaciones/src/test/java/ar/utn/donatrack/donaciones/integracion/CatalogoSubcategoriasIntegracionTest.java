@@ -6,6 +6,7 @@ import ar.utn.donatrack.donaciones.clientes.NotificacionClient;
 import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.seguridad.SeguridadDePrueba;
 import ar.utn.donatrack.donaciones.seguridad.TokensDePrueba;
+import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -34,12 +35,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * El catálogo de subcategorías por la API y contra la base (H2): elegir "Otro" dentro
- * de una categoría agrega la subcategoría para todos, una que ya es de otra categoría
- * se rechaza, y la administración ve cuántas donaciones usan cada una y borra las que
- * sobran sin que esas donaciones cambien.
+ * El catálogo de subcategorías por la API y contra la base (H2). Lo que escribe la
+ * administración con "Otro" se agrega a la lista; lo que escribe una persona donante o una
+ * entidad queda propuesto hasta que la administración lo apruebe o lo unifique con una
+ * existente (y desde ahí se reemplaza solo). Una que ya es de otra categoría se rechaza, y
+ * la administración ve cuántas donaciones usan cada una y borra las que sobran.
  *
- * Usa subcategorías inventadas para cada test: la base es la misma para todo el contexto.
+ * Los pedidos sin .with(...) van como administración (SeguridadDePrueba). Usa
+ * subcategorías inventadas para cada test: la base es la misma para todo el contexto.
  */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:catalogo_subcategorias;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
 @AutoConfigureMockMvc
@@ -82,6 +85,30 @@ class CatalogoSubcategoriasIntegracionTest {
                 .get("id").asText());
     }
 
+    /** Una bebida de un litro donada por la propia persona donante (con su token, no como administración). */
+    private MvcResult donarComoDonante(UUID idDonante, String subcategoria) throws Exception {
+        String cuerpo = """
+                {"idDonante":"%s","descripcion":"Colecta",
+                 "bienes":[{"subcategoria":"%s","categoria":"BEBIDAS","cantidad":1,"unidad":"litros",
+                            "fechaVencimiento":"%s"}]}
+                """.formatted(idDonante, subcategoria, VENCE);
+        return pedir(post("/donaciones").with(TokensDePrueba.donante(idDonante, "ana@mail.com"))
+                .contentType(MediaType.APPLICATION_JSON).content(cuerpo));
+    }
+
+    private JsonNode propuesta(String nombre) throws Exception {
+        for (JsonNode subcategoria : leer(pedir(get("/subcategorias/propuestas")))) {
+            if (nombre.equals(subcategoria.get("nombre").asText())) {
+                return subcategoria;
+            }
+        }
+        return null;
+    }
+
+    private JsonNode donacion(String id) throws Exception {
+        return leer(pedir(get("/donaciones/{id}", id)));
+    }
+
     /** Una bebida de un litro con la categoría elegida (o sin ella, si es null). */
     private MvcResult donarBebida(UUID idDonante, String subcategoria, String categoria) throws Exception {
         String conCategoria = categoria == null ? "" : ",\"categoria\":\"" + categoria + "\"";
@@ -113,7 +140,7 @@ class CatalogoSubcategoriasIntegracionTest {
     }
 
     @Test
-    @DisplayName("elegir Bebidas y escribir una subcategoría nueva la agrega: la próxima vez se ofrece")
+    @DisplayName("la administración elige Bebidas y escribe una subcategoría nueva: se agrega directo a la lista")
     void otroLaAgrega() throws Exception {
         UUID donante = crearDonante();
 
@@ -198,5 +225,164 @@ class CatalogoSubcategoriasIntegracionTest {
                 .getResponse().getStatus()).isEqualTo(403);
         assertThat(pedir(get("/subcategorias").with(anonymous())).getResponse().getStatus())
                 .isEqualTo(401);
+    }
+
+    @Test
+    @DisplayName("una persona donante que escribe una nueva con \"Otro\" la deja propuesta: su donación se registra, "
+            + "pero no se ofrece a nadie")
+    void donantePropone() throws Exception {
+        UUID donante = crearDonante();
+
+        MvcResult respuesta = donarComoDonante(donante, "Bebida de avena");
+
+        assertThat(respuesta.getResponse().getStatus()).isEqualTo(201);
+        JsonNode registrada = leer(respuesta).get(0);
+        assertThat(registrada.get("subcategoria").asText()).isEqualTo("Bebida de avena");
+        assertThat(registrada.get("categoria").asText()).isEqualTo("BEBIDAS");
+        assertThat(registrada.get("subcategoriaPropuesta").asBoolean()).isTrue();
+        assertThat(opcionesDe("BEBIDAS")).doesNotContain("Bebida de avena");
+        assertThat(delCatalogo("Bebida de avena")).as("no está en la lista").isNull();
+        JsonNode propuesta = propuesta("Bebida de avena");
+        assertThat(propuesta.get("estado").asText()).isEqualTo("PROPUESTA");
+        assertThat(propuesta.get("donaciones").asLong()).isEqualTo(1);
+
+        // Otra persona escribe lo mismo: sigue siendo una sola propuesta, con dos donaciones.
+        donarComoDonante(crearDonante(), "BEBIDA DE AVENA");
+        assertThat(propuesta("Bebida de avena").get("donaciones").asLong()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("la administración aprueba una propuesta: pasa a la lista y su donación deja de figurar como propuesta")
+    void aprobar() throws Exception {
+        UUID donante = crearDonante();
+        String id = leer(donarComoDonante(donante, "Jugo de caña")).get(0).get("id").asText();
+
+        MvcResult aprobada = pedir(post("/subcategorias/{id}/aprobar", propuesta("Jugo de caña").get("id").asLong()));
+
+        assertThat(aprobada.getResponse().getStatus()).isEqualTo(204);
+        assertThat(opcionesDe("BEBIDAS")).contains("Jugo de caña");
+        assertThat(propuesta("Jugo de caña")).isNull();
+        assertThat(donacion(id).get("subcategoriaPropuesta").asBoolean()).isFalse();
+        assertThat(donacion(id).get("subcategoria").asText()).isEqualTo("Jugo de caña");
+    }
+
+    @Test
+    @DisplayName("la administración unifica una propuesta con una existente: sus donaciones y necesidades pasan a esa, "
+            + "y si alguien la vuelve a escribir se cambia sola")
+    void unificar() throws Exception {
+        UUID donante = crearDonante();
+        // Estos tests no corren las migraciones: la existente la agrega la administración.
+        donarBebida(donante, "Aguas", "BEBIDAS");
+        String id = leer(donarComoDonante(donante, "Agua de lluvia")).get(0).get("id").asText();
+        UUID entidad = crearEntidad();
+        String necesidad = cargarNecesidadComoEntidad(entidad, "Agua de lluvia");
+        JsonNode propuesta = propuesta("Agua de lluvia");
+        assertThat(propuesta.get("necesidades").asLong()).isEqualTo(1);
+
+        MvcResult unificada = pedir(post("/subcategorias/{id}/unificar", propuesta.get("id").asLong())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"subcategoria\":\"aguas\"}"));
+
+        assertThat(unificada.getResponse().getStatus()).isEqualTo(200);
+        assertThat(leer(unificada).get("existente").asText()).isEqualTo("Aguas");
+        assertThat(leer(unificada).get("donaciones").asLong()).isEqualTo(1);
+        assertThat(leer(unificada).get("necesidades").asLong()).isEqualTo(1);
+        JsonNode corregida = donacion(id);
+        assertThat(corregida.get("subcategoria").asText()).isEqualTo("Aguas");
+        assertThat(corregida.get("subcategoriaPropuesta").asBoolean()).isFalse();
+        assertThat(corregida.get("historialEstados").toString()).contains("unificada con «Aguas»");
+        assertThat(leer(pedir(get("/entidades/{e}/campanias/{c}/necesidades/{n}", entidad, necesidad.split("/")[0],
+                necesidad.split("/")[1]))).get("subcategoria").asText()).isEqualTo("Aguas");
+        assertThat(propuesta("Agua de lluvia")).isNull();
+        assertThat(opcionesDe("BEBIDAS")).doesNotContain("Agua de lluvia");
+
+        // Otra persona vuelve a escribir lo mismo: queda directamente como Aguas.
+        JsonNode otra = leer(donarComoDonante(crearDonante(), "agua de lluvia")).get(0);
+        assertThat(otra.get("subcategoria").asText()).isEqualTo("Aguas");
+        assertThat(otra.get("subcategoriaPropuesta").asBoolean()).isFalse();
+        assertThat(propuesta("Agua de lluvia")).isNull();
+    }
+
+    @Test
+    @DisplayName("no se unifica con una que no está en la lista, ni con una de otra categoría")
+    void unificacionInvalida() throws Exception {
+        UUID donante = crearDonante();
+        donarComoDonante(donante, "Licuado de banana");
+        long id = propuesta("Licuado de banana").get("id").asLong();
+        // Una existente de Alimentos, agregada por la administración.
+        pedir(post("/donaciones").contentType(MediaType.APPLICATION_JSON).content("""
+                {"idDonante":"%s","descripcion":"Colecta",
+                 "bienes":[{"subcategoria":"Arroz","categoria":"ALIMENTOS","cantidad":1,"unidad":"kg",
+                            "fechaVencimiento":"%s"}]}
+                """.formatted(donante, VENCE)));
+
+        MvcResult deOtraCategoria = pedir(post("/subcategorias/{id}/unificar", id)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"subcategoria\":\"Arroz\"}"));
+        MvcResult inexistente = pedir(post("/subcategorias/{id}/unificar", id)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"subcategoria\":\"Licuados\"}"));
+
+        assertThat(deOtraCategoria.getResponse().getStatus()).isEqualTo(400);
+        assertThat(leer(deOtraCategoria).get("message").asText()).contains("Alimentos");
+        assertThat(inexistente.getResponse().getStatus()).isEqualTo(400);
+        assertThat(propuesta("Licuado de banana")).as("sigue pendiente").isNotNull();
+    }
+
+    @Test
+    @DisplayName("corregir otro dato de una donación con una propuesta no la aprueba")
+    void corregirNoApruebaLaPropuesta() throws Exception {
+        UUID donante = crearDonante();
+        String id = leer(donarComoDonante(donante, "Té frío")).get(0).get("id").asText();
+        String correccion = """
+                {"motivo":"Eran dos litros",
+                 "bienes":[{"subcategoria":"Té frío","categoria":"BEBIDAS","cantidad":2,"unidad":"litros",
+                            "fechaVencimiento":"%s"}]}
+                """.formatted(VENCE);
+
+        assertThat(pedir(put("/donaciones/{id}/datos", id).contentType(MediaType.APPLICATION_JSON)
+                .content(correccion)).getResponse().getStatus()).isEqualTo(200);
+
+        assertThat(propuesta("Té frío")).as("sigue pendiente").isNotNull();
+        assertThat(opcionesDe("BEBIDAS")).doesNotContain("Té frío");
+    }
+
+    @Test
+    @DisplayName("solo la administración ve las propuestas y decide sobre ellas")
+    void propuestasSoloAdministracion() throws Exception {
+        UUID cualquiera = UUID.randomUUID();
+        assertThat(pedir(get("/subcategorias/propuestas").with(TokensDePrueba.donante(cualquiera, "ana@mail.com")))
+                .getResponse().getStatus()).isEqualTo(403);
+        assertThat(pedir(post("/subcategorias/1/aprobar").with(TokensDePrueba.entidad(cualquiera, "c@mail.com")))
+                .getResponse().getStatus()).isEqualTo(403);
+        assertThat(pedir(post("/subcategorias/1/unificar").with(TokensDePrueba.donante(cualquiera, "ana@mail.com"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"subcategoria\":\"Aguas\"}"))
+                .getResponse().getStatus()).isEqualTo(403);
+    }
+
+    private UUID crearEntidad() throws Exception {
+        String cuerpo = """
+                {"razonSocial":"Comedor %s",
+                 "direccion":{"calle":"Medrano","numero":951,"codigoPostal":"1179",
+                              "localidad":{"nombre":"CABA","provincia":{"nombre":"Buenos Aires"}},
+                              "latitud":-34.5986,"longitud":-58.4202},
+                 "contactos":[{"tipo":"EMAIL","valor":"comedor@mail.com"}]}
+                """.formatted(UUID.randomUUID());
+        return UUID.fromString(leer(pedir(post("/entidades").contentType(MediaType.APPLICATION_JSON).content(cuerpo)))
+                .get("id").asText());
+    }
+
+    /** Una campaña y una necesidad de Bebidas cargadas por la propia entidad. @return "idCampania/idNecesidad" */
+    private String cargarNecesidadComoEntidad(UUID entidad, String subcategoria) throws Exception {
+        var token = TokensDePrueba.entidad(entidad, "comedor@mail.com");
+        String campania = leer(pedir(post("/entidades/{id}/campanias", entidad).with(token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"descripcionGeneral\":\"Verano\",\"fechaInicio\":\"" + FechaHoraArgentina.hoy()
+                        + "\",\"fechaFin\":\"" + FechaHoraArgentina.hoy().plusMonths(1) + "\"}")))
+                .get("idCampania").asText();
+        MvcResult necesidad = pedir(post("/entidades/{e}/campanias/{c}/necesidades", entidad, campania).with(token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"tipo\":\"EXTRAORDINARIA\",\"nombre\":\"Agua\",\"subcategoria\":\"" + subcategoria
+                        + "\",\"categoria\":\"BEBIDAS\",\"cantidadObjetivo\":30,\"unidad\":\"litros\"}"));
+        assertThat(necesidad.getResponse().getStatus()).isEqualTo(201);
+        assertThat(leer(necesidad).get("subcategoriaPropuesta").asBoolean()).isTrue();
+        return campania + "/" + leer(necesidad).get("id").asText();
     }
 }

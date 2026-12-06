@@ -39,4 +39,17 @@ public interface EntidadBeneficiariaJpaRepository extends JpaRepository<EntidadB
             + "where n.subcategoria.tipoNormalizado is not null and n.subcategoria.tipoNormalizado <> '' "
             + "group by n.subcategoria.tipoNormalizado")
     List<String> subcategoriasDeNecesidades();
+
+    @Query("select distinct e from EntidadBeneficiaria e join e.campanias c join c.necesidades n "
+            + "where n.subcategoria.tipoNormalizado = :subcategoria")
+    List<EntidadBeneficiaria> conNecesidadesDe(@Param("subcategoria") String subcategoria);
+
+    interface TotalPorSubcategoria {
+        String getSubcategoria();
+        Long getTotal();
+    }
+
+    @Query("select n.subcategoria.tipoNormalizado as subcategoria, count(n) as total from Necesidad n "
+            + "where n.subcategoria.tipoNormalizado is not null group by n.subcategoria.tipoNormalizado")
+    List<TotalPorSubcategoria> necesidadesPorSubcategoria();
 }

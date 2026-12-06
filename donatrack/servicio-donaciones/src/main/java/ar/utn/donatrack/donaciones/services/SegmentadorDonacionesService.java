@@ -45,7 +45,8 @@ public class SegmentadorDonacionesService {
         if (donante.estaBloqueada()) {
             throw new DonanteBloqueadoException(donante.getId());
         }
-        // Las subcategorías nuevas (elegidas con "Otro" dentro de una categoría) quedan en el catálogo.
+        // Las subcategorías escritas con "Otro" quedan propuestas (o en la lista, si dona la
+        // administración); una que se había unificado con otra ya se guarda con esa.
         catalogo.registrarBienes(dto.getBienes());
         CargaDonacion carga = mapper.toCargaDonacion(dto);
         List<Donacion> donaciones = carga.segmentar();

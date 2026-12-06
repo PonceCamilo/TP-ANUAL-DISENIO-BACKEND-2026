@@ -47,7 +47,7 @@ class MigracionesTest {
     @Test
     @DisplayName("V10 carga el catálogo de subcategorías con las del formulario, cada una en su categoría")
     void catalogoInicial() {
-        assertThat(jdbc.queryForObject("select count(*) from subcategoria_catalogo where visible", Integer.class))
+        assertThat(jdbc.queryForObject("select count(*) from subcategoria_catalogo where estado = 'APROBADA'", Integer.class))
                 .isEqualTo(37);
         assertThat(jdbc.queryForObject("select categoria from subcategoria_catalogo where nombre_normalizado = 'aguas'",
                 String.class)).isEqualTo("BEBIDAS");

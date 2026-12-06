@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.UUID;
@@ -57,4 +58,7 @@ public interface DonacionJpaRepository extends JpaRepository<Donacion, UUID>, Jp
     @Query("select d.subcategoria.tipoNormalizado as subcategoria, count(d) as total from Donacion d "
             + "where d.subcategoria.tipoNormalizado is not null group by d.subcategoria.tipoNormalizado")
     List<TotalPorSubcategoria> totalesPorSubcategoria();
+
+    @Query("select d from Donacion d where d.subcategoria.tipoNormalizado = :subcategoria")
+    List<Donacion> conSubcategoria(@Param("subcategoria") String subcategoria);
 }

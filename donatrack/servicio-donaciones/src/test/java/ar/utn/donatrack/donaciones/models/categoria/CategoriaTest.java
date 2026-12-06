@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -182,6 +183,17 @@ class CategoriaTest {
             assertThat(Categoria.de("Acondicionador")).isEqualTo(Categoria.HIGIENE);
             assertThat(Categoria.de("Bloques de construcción")).isEqualTo(Categoria.JUGUETES);
             assertThat(Categoria.de("Bibliotecas")).isEqualTo(Categoria.MUEBLES);
+        }
+
+        @Test
+        @DisplayName("una propuesta pendiente se conoce en su categoría y se sabe que está propuesta")
+        void propuesta() {
+            Categoria.conocer(Map.of("agua de coco", Categoria.BEBIDAS), Set.of("agua de coco"));
+
+            assertThat(Categoria.de("Agua de coco")).isEqualTo(Categoria.BEBIDAS);
+            assertThat(Categoria.esPropuesta(new Subcategoria("AGUA DE COCO"))).isTrue();
+            assertThat(Categoria.esPropuesta(new Subcategoria("Aguas"))).isFalse();
+            assertThat(Categoria.esPropuesta(null)).isFalse();
         }
     }
 }

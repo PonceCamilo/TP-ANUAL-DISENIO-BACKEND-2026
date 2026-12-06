@@ -85,6 +85,11 @@ public abstract class Necesidad {
         this.subcategoria = subcategoria;
     }
 
+    /** La administración unificó su subcategoría propuesta con otra existente. */
+    public void cambiarSubcategoria(Subcategoria nueva) {
+        this.subcategoria = nueva;
+    }
+
     /** Suma lo recibido en esa fecha (la recurrente, antes, pasa al período que corresponda). */
     public void recibir(BigDecimal cantidad, LocalDate fecha) {
         this.cantidadRecibida = recibida().add(cantidad);

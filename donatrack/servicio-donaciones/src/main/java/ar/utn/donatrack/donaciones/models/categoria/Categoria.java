@@ -85,6 +85,9 @@ public enum Categoria {
      */
     private static volatile Map<String, Categoria> agregadas = Map.of();
 
+    /** Las del catálogo que están propuestas (normalizadas): las escribió alguien con "Otro" y esperan revisión. */
+    private static volatile Set<String> propuestas = Set.of();
+
     private final String nombre;
     private final TipoBien tipoDeBien;
     private final List<String> unidades;
@@ -148,7 +151,22 @@ public enum Categoria {
      * una ya está en la lista de alguna categoría, gana la lista.
      */
     public static void conocer(Map<String, Categoria> delCatalogo) {
+        conocer(delCatalogo, Set.of());
+    }
+
+    /** Igual, y cuáles de ellas están propuestas (pendientes de que la administración decida). */
+    public static void conocer(Map<String, Categoria> delCatalogo, Set<String> propuestasDelCatalogo) {
         agregadas = Map.copyOf(delCatalogo);
+        propuestas = Set.copyOf(propuestasDelCatalogo);
+    }
+
+    /**
+     * Si esa subcategoría es una propuesta pendiente: la donación o la necesidad se muestra
+     * como "Otro" con lo que se escribió, hasta que la administración decida.
+     */
+    public static boolean esPropuesta(Subcategoria subcategoria) {
+        return subcategoria != null && !subcategoria.estaVacia()
+                && propuestas.contains(subcategoria.getTipoNormalizado());
     }
 
     public static Categoria de(Subcategoria subcategoria) {
