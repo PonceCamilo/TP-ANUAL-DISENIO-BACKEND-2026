@@ -43,6 +43,9 @@ import java.util.concurrent.Future;
  * que evita que dos instancias envíen a la vez (RelayProgramado): al llegar,
  * cada hilo deja de tomar mensajes y lo que falta sale en la corrida siguiente.
  *
+ * Cada envío sale dentro de la traza del pedido que originó el aviso
+ * (TrazaDeSalida, Entrega 7), así en Zipkin se ve unido a ese pedido.
+ *
  * Lo dispara RelayProgramado cada pocos segundos.
  */
 @Slf4j
@@ -53,9 +56,10 @@ public class RelayDeMensajes {
     private final Map<String, EnviadorDeMensajes> enviadores;
     private final TransactionOperations transaccion;
     private final DonacionesProperties.Salida configuracion;
+    private final TrazaDeSalida traza;
 
     public RelayDeMensajes(MensajeSalienteJpaRepository mensajes, List<EnviadorDeMensajes> enviadores,
-                           TransactionOperations transaccion, DonacionesProperties propiedades) {
+                           TransactionOperations transaccion, DonacionesProperties propiedades, TrazaDeSalida traza) {
         Map<String, EnviadorDeMensajes> porDestino = new HashMap<>();
         for (EnviadorDeMensajes enviador : enviadores) {
             for (String destino : enviador.destinos()) {
@@ -68,6 +72,7 @@ public class RelayDeMensajes {
         this.enviadores = Map.copyOf(porDestino);
         this.transaccion = transaccion;
         this.configuracion = propiedades.salida();
+        this.traza = traza;
     }
 
     /**
@@ -167,7 +172,8 @@ public class RelayDeMensajes {
             return "No hay quién envíe mensajes a " + mensaje.getDestino();
         }
         try {
-            enviador.enviar(mensaje.getDestino(), mensaje.getPayload());
+            traza.enviarDentroDe(mensaje.getTraceparent(), mensaje.getDestino(),
+                    () -> enviador.enviar(mensaje.getDestino(), mensaje.getPayload()));
             return null;
         } catch (Exception e) {
             return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();

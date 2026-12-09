@@ -5,8 +5,10 @@ import ar.utn.donatrack.donaciones.models.donacion.Donacion;
 import ar.utn.donatrack.donaciones.util.Pagina;
 import ar.utn.donatrack.donaciones.util.SolicitudPagina;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +38,9 @@ public interface RepositorioDonaciones {
      */
     Pagina<Donacion> buscar(FiltroDonaciones filtro, SolicitudPagina pagina);
 
+    /** Cuántas donaciones hay en cada estado. Un estado sin donaciones no aparece. */
+    Map<String, Long> contarPorEstado();
+
     Optional<Donacion> buscarPorId(UUID id);
 
     /** Varias donaciones en una sola consulta. Las que no existen simplemente no aparecen. */
@@ -51,4 +56,26 @@ public interface RepositorioDonaciones {
 
     boolean existenAsignadasA(UUID idEntidad);
 
+    /**
+     * Donaciones entregadas entre esas fechas (las dos incluidas), de la entrega
+     * más reciente a la más vieja (Entrega 6: la landing muestra las del último mes).
+     */
+    Pagina<Donacion> buscarEntregadas(LocalDate desde, LocalDate hasta, SolicitudPagina pagina);
+
+    /**
+     * Las subcategorías que tienen donaciones, una vez cada una (las que solo
+     * difieren en mayúsculas o acentos cuentan como la misma), con la forma en que
+     * se escribieron. Sirven de catálogo para los filtros y formularios (Entrega 6).
+     */
+    List<String> subcategoriasUsadas();
+
+    /**
+     * Cuántas donaciones (sin contar las dadas de baja) hay de cada subcategoría, con la
+     * subcategoría normalizada como clave. Para que la administración vea qué usa cada
+     * una antes de borrarla del catálogo.
+     */
+    Map<String, Long> contarPorSubcategoria();
+
+    /** Las donaciones de esa subcategoría (normalizada), para unificarla con otra. */
+    List<Donacion> conSubcategoria(String subcategoriaNormalizada);
 }

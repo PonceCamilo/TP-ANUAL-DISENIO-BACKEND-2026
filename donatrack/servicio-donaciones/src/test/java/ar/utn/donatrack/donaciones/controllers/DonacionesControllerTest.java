@@ -1,5 +1,7 @@
 package ar.utn.donatrack.donaciones.controllers;
 
+import ar.utn.donatrack.donaciones.seguridad.SeguridadDePrueba;
+
 import ar.utn.donatrack.donaciones.models.donacion.ProveedorLogistica;
 import ar.utn.donatrack.donaciones.dtos.response.RankingAlgoritmoResponseDTO;
 import ar.utn.donatrack.donaciones.services.SegmentadorDonacionesService;
@@ -25,8 +27,9 @@ import ar.utn.donatrack.donaciones.exceptions.personasExceptions.PersonaDonanteN
 import ar.utn.donatrack.donaciones.mappers.DonacionMapper;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
-import ar.utn.donatrack.donaciones.models.donacion.bien.BienGenerico;
+import ar.utn.donatrack.donaciones.models.donacion.bien.BienPerecible;
 import ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien;
+import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import ar.utn.donatrack.donaciones.dtos.response.EnvioLogisticaResponseDTO;
 import ar.utn.donatrack.donaciones.exceptions.logisticaExceptions.DonacionNoDespachableException;
 import ar.utn.donatrack.donaciones.exceptions.logisticaExceptions.LogisticaNoDisponibleException;
@@ -42,6 +45,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -77,7 +82,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *     ilegal, 400 datos inválidos.
  */
 @WebMvcTest(DonacionesController.class)
-@Import(DonacionMapper.class)
+@Import({DonacionMapper.class, SeguridadDePrueba.class})
 @DisplayName("DonacionesController - contrato HTTP de /donaciones")
 class DonacionesControllerTest {
 
@@ -116,12 +121,16 @@ class DonacionesControllerTest {
     }
 
     /** Cuerpo válido para registrar una donación de un bien genérico. */
+    /** Siempre en el futuro: el arroz es perecedero y no se registra vencido. */
+    private static final LocalDate VENCIMIENTO = FechaHoraArgentina.hoy().plusYears(1);
+
     private DonacionRequestDTO requestValido() {
         BienRequestDTO bien = new BienRequestDTO();
         bien.setSubcategoria("arroz");
         bien.setDescripcion("Arroz largo fino");
-        bien.setCantidad(10);
+        bien.setCantidad(BigDecimal.valueOf(10));
         bien.setUnidad("kg");
+        bien.setFechaVencimiento(VENCIMIENTO);
         return new DonacionRequestDTO(idDonante, "Colecta de alimentos", List.of(bien));
     }
 
@@ -130,11 +139,12 @@ class DonacionesControllerTest {
         donacion.setIdDonante(idDonante);
         donacion.setDescripcion("Colecta de alimentos");
         donacion.setSubcategoria(new Subcategoria("arroz"));
-        donacion.agregarBien(BienGenerico.builder()
+        donacion.agregarBien(BienPerecible.builder()
                 .subcategoria(new Subcategoria("arroz"))
                 .descripcion("Arroz largo fino")
-                .cantidad(10)
+                .cantidad(BigDecimal.valueOf(10))
                 .unidad("kg")
+                .fechaVencimiento(VENCIMIENTO)
                 .build());
         return donacion;
     }
@@ -158,14 +168,14 @@ class DonacionesControllerTest {
                     .andExpect(jsonPath("$.contenido", org.hamcrest.Matchers.hasSize(1)))
                     .andExpect(jsonPath("$.contenido[0].estado").value("EN_DEPOSITO"))
                     .andExpect(jsonPath("$.contenido[0].subcategoria").value("arroz"))
-                    .andExpect(jsonPath("$.pagina").value(0))
+                    .andExpect(jsonPath("$.pagina").value(1))
                     .andExpect(jsonPath("$.tamanio").value(20))
                     .andExpect(jsonPath("$.totalElementos").value(1))
                     .andExpect(jsonPath("$.totalPaginas").value(1));
         }
 
         @Test
-        @DisplayName("Pasa los cuatro filtros y la página al service tal como llegan")
+        @DisplayName("Pasa los cuatro filtros al service y la página 2 de la API como índice 1")
         void pasaLosFiltros() throws Exception {
             UUID idEntidad = UUID.randomUUID();
             when(consultas.obtenerDonaciones(any(), any())).thenReturn(pagina(List.of()));
@@ -181,7 +191,7 @@ class DonacionesControllerTest {
 
             verify(consultas).obtenerDonaciones(
                     new FiltroDonaciones("EN_DEPOSITO", idDonante, "arroz", idEntidad, false),
-                    new SolicitudPagina(2, 50));
+                    new SolicitudPagina(1, 50));
         }
 
         @Test
@@ -213,10 +223,100 @@ class DonacionesControllerTest {
         }
 
         @Test
+        @DisplayName("Acepta varias subcategorías repitiendo el parámetro (Entrega 6, requisito 5)")
+        void variasSubcategorias() throws Exception {
+            when(consultas.obtenerDonaciones(any(), any())).thenReturn(pagina(List.of()));
+
+            mockMvc.perform(get("/donaciones").param("subcategoria", "Arroz").param("subcategoria", "Fideos secos"))
+                    .andExpect(status().isOk());
+
+            verify(consultas).obtenerDonaciones(
+                    new FiltroDonaciones(null, null, List.of("Arroz", "Fideos secos"), null, false, null, null),
+                    new SolicitudPagina(0, 20));
+        }
+
+        @Test
+        @DisplayName("Filtra por categoría, por código o por nombre, repitiendo el parámetro")
+        void porCategoria() throws Exception {
+            when(consultas.obtenerDonaciones(any(), any())).thenReturn(pagina(List.of()));
+
+            mockMvc.perform(get("/donaciones").param("categoria", "ALIMENTOS").param("categoria", "ropa y abrigo"))
+                    .andExpect(status().isOk());
+
+            verify(consultas).obtenerDonaciones(
+                    new FiltroDonaciones(null, null, null, null, false, null, null,
+                            List.of(ar.utn.donatrack.donaciones.models.categoria.Categoria.ALIMENTOS,
+                                    ar.utn.donatrack.donaciones.models.categoria.Categoria.ROPA)),
+                    new SolicitudPagina(0, 20));
+        }
+
+        @Test
+        @DisplayName("Una categoría que no existe es 400 y dice cuáles hay")
+        void categoriaDesconocida() throws Exception {
+            mockMvc.perform(get("/donaciones").param("categoria", "electronica"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("ALIMENTOS")));
+        }
+
+        @Test
+        @DisplayName("Devuelve 400 si pide la página 0: las páginas empiezan en 1")
+        void paginaCero() throws Exception {
+            mockMvc.perform(get("/donaciones").param("page", "0"))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("empiezan en 1")));
+
+            verify(consultas, never()).obtenerDonaciones(any(), any());
+        }
+
+        @Test
+        @DisplayName("La página 1 de la API es la primera (índice 0)")
+        void paginaUno() throws Exception {
+            when(consultas.obtenerDonaciones(any(), any())).thenReturn(pagina(List.of()));
+
+            mockMvc.perform(get("/donaciones").param("page", "1"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.pagina").value(1));
+
+            verify(consultas).obtenerDonaciones(new FiltroDonaciones(null, null, null, null, false), new SolicitudPagina(0, 20));
+        }
+
+        @Test
         @DisplayName("Devuelve 400 si un parámetro no tiene el tipo esperado")
         void parametroConTipoInvalido() throws Exception {
             mockMvc.perform(get("/donaciones").param("page", "abc"))
                     .andExpect(status().isBadRequest());
+        }
+
+        @Test
+        @DisplayName("Pasa el rango de fechas al service (la landing pide las del último mes)")
+        void pasaElRangoDeFechas() throws Exception {
+            when(consultas.obtenerDonaciones(any(), any())).thenReturn(pagina(List.of()));
+
+            mockMvc.perform(get("/donaciones").param("desde", "2026-10-10").param("hasta", "2026-11-10"))
+                    .andExpect(status().isOk());
+
+            verify(consultas).obtenerDonaciones(
+                    new FiltroDonaciones(null, null, null, null, false,
+                            java.time.LocalDate.of(2026, 10, 10), java.time.LocalDate.of(2026, 11, 10)),
+                    new SolicitudPagina(0, 20));
+        }
+
+        @Test
+        @DisplayName("Devuelve 400 si 'desde' es posterior a 'hasta'")
+        void rangoInvertido() throws Exception {
+            mockMvc.perform(get("/donaciones").param("desde", "2026-11-10").param("hasta", "2026-10-10"))
+                    .andExpect(status().isBadRequest());
+
+            verify(consultas, never()).obtenerDonaciones(any(), any());
+        }
+
+        @Test
+        @DisplayName("Devuelve 400 si una fecha no tiene el formato AAAA-MM-DD")
+        void fechaMalFormada() throws Exception {
+            mockMvc.perform(get("/donaciones").param("desde", "10/10/2026"))
+                    .andExpect(status().isBadRequest());
+
+            verify(consultas, never()).obtenerDonaciones(any(), any());
         }
     }
 
@@ -325,15 +425,62 @@ class DonacionesControllerTest {
         }
 
         @Test
-        @DisplayName("Devuelve 400 si un bien trae fechaVencimiento y esNuevo sin indicar el tipo")
-        void bienAmbiguo() throws Exception {
-            DonacionRequestDTO ambiguo = requestValido();
-            ambiguo.getBienes().getFirst().setEsNuevo(true);
-            ambiguo.getBienes().getFirst().setFechaVencimiento(java.time.LocalDate.of(2027, 1, 31));
+        @DisplayName("Devuelve 400 si un alimento trae esNuevo además de la fecha")
+        void alimentoConEstado() throws Exception {
+            DonacionRequestDTO alimentoNuevo = requestValido();
+            alimentoNuevo.getBienes().getFirst().setEsNuevo(true);
 
             mockMvc.perform(post("/donaciones")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(ambiguo)))
+                            .content(objectMapper.writeValueAsString(alimentoNuevo)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(
+                            org.hamcrest.Matchers.containsString("no corresponden a lo que se dona")));
+
+            verify(segmentadorService, never()).registrar(any());
+        }
+
+        @Test
+        @DisplayName("Devuelve 400 si un alimento no trae fecha de vencimiento")
+        void alimentoSinFecha() throws Exception {
+            DonacionRequestDTO sinFecha = requestValido();
+            sinFecha.getBienes().getFirst().setFechaVencimiento(null);
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(sinFecha)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(
+                            org.hamcrest.Matchers.containsString("llevan fechaVencimiento")));
+
+            verify(segmentadorService, never()).registrar(any());
+        }
+
+        @Test
+        @DisplayName("Acepta el tipo explícito si es el de la categoría")
+        void tipoExplicito() throws Exception {
+            when(segmentadorService.registrar(any()))
+                    .thenReturn(new DonacionMapper().toDTOList(List.of(donacionSegmentada())));
+            DonacionRequestDTO conTipo = requestValido();
+            conTipo.getBienes().getFirst().setTipo(TipoBien.PERECIBLE);
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(conTipo)))
+                    .andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("Devuelve 400 si el tipo explícito no es el de la categoría (arroz con estado)")
+        void tipoExplicitoAjeno() throws Exception {
+            DonacionRequestDTO conTipo = requestValido();
+            conTipo.getBienes().getFirst().setTipo(TipoBien.CON_ESTADO);
+            conTipo.getBienes().getFirst().setFechaVencimiento(null);
+            conTipo.getBienes().getFirst().setEsNuevo(false);
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(conTipo)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("tipo de bien")));
 
@@ -341,18 +488,36 @@ class DonacionesControllerTest {
         }
 
         @Test
-        @DisplayName("Acepta el tipo explícito cuando trae solo el dato que le corresponde")
-        void tipoExplicito() throws Exception {
+        @DisplayName("Entrega 7: acepta 4,5 kg de arroz")
+        void kilosConDecimales() throws Exception {
             when(segmentadorService.registrar(any()))
                     .thenReturn(new DonacionMapper().toDTOList(List.of(donacionSegmentada())));
-            DonacionRequestDTO conTipo = requestValido();
-            conTipo.getBienes().getFirst().setTipo(TipoBien.CON_ESTADO);
-            conTipo.getBienes().getFirst().setEsNuevo(false);
+            DonacionRequestDTO conDecimales = requestValido();
+            conDecimales.getBienes().getFirst().setCantidad(new BigDecimal("4.5"));
 
             mockMvc.perform(post("/donaciones")
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(conTipo)))
+                            .content(objectMapper.writeValueAsString(conDecimales)))
                     .andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("Entrega 7: devuelve 400 con 2,5 camperas, porque lo que va en unidades se cuenta entero")
+        void unidadesConDecimales() throws Exception {
+            BienRequestDTO camperas = new BienRequestDTO();
+            camperas.setSubcategoria("Camperas");
+            camperas.setCantidad(new BigDecimal("2.5"));
+            camperas.setUnidad("unidades");
+            camperas.setEsNuevo(false);
+
+            mockMvc.perform(post("/donaciones")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(
+                                    new DonacionRequestDTO(idDonante, "Camperas", List.of(camperas)))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("número entero")));
+
+            verify(segmentadorService, never()).registrar(any());
         }
 
         @Test
@@ -365,7 +530,7 @@ class DonacionesControllerTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(requestValido())))
                     .andExpect(jsonPath("$[0].bienes[0].id").exists())
-                    .andExpect(jsonPath("$[0].bienes[0].tipo").value("GENERICO"));
+                    .andExpect(jsonPath("$[0].bienes[0].tipo").value("PERECIBLE"));
         }
 
         @Test
@@ -496,11 +661,16 @@ class DonacionesControllerTest {
     class ModificacionDeBien {
 
         private String cuerpo(String subcategoria, int cantidad) throws Exception {
+            return cuerpo(subcategoria, BigDecimal.valueOf(cantidad));
+        }
+
+        private String cuerpo(String subcategoria, BigDecimal cantidad) throws Exception {
             BienRequestDTO dto = new BienRequestDTO();
             dto.setSubcategoria(subcategoria);
             dto.setDescripcion("Bien corregido");
             dto.setCantidad(cantidad);
             dto.setUnidad("kg");
+            dto.setFechaVencimiento(VENCIMIENTO);
             return objectMapper.writeValueAsString(dto);
         }
 
@@ -525,6 +695,53 @@ class DonacionesControllerTest {
                             .content(cuerpo("arroz", 10)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.id").value(idDonacion.toString()));
+        }
+
+        private String correccion(String subcategoria, String unidad, Boolean esNuevo, String motivo) throws Exception {
+            Map<String, Object> bien = new java.util.HashMap<>();
+            bien.put("subcategoria", subcategoria);
+            bien.put("cantidad", 6);
+            bien.put("unidad", unidad);
+            bien.put("esNuevo", esNuevo);
+            bien.put("fechaVencimiento", esNuevo == null ? VENCIMIENTO.toString() : null);
+            Map<String, Object> cuerpo = new java.util.HashMap<>();
+            cuerpo.put("bienes", List.of(bien));
+            cuerpo.put("motivo", motivo);
+            return objectMapper.writeValueAsString(cuerpo);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: PUT /donaciones/{id}/datos corrige y devuelve la donación")
+        void correccionOk() throws Exception {
+            when(comandos.corregirDatos(eq(idDonacion), any())).thenReturn(respuesta("EN_DEPOSITO", "Agua"));
+
+            mockMvc.perform(put("/donaciones/{id}/datos", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(correccion("Agua", "litros", null, "Eran botellas de agua")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.id").value(idDonacion.toString()));
+        }
+
+        @Test
+        @DisplayName("Entrega 7: corregir sin motivo es un 400 y no llega al servicio")
+        void correccionSinMotivo() throws Exception {
+            mockMvc.perform(put("/donaciones/{id}/datos", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(correccion("Agua", "litros", null, " ")))
+                    .andExpect(status().isBadRequest());
+
+            verify(comandos, never()).corregirDatos(any(), any());
+        }
+
+        @Test
+        @DisplayName("Entrega 7: cada bien se valida con las reglas de su categoría (Agua en unidades no pasa)")
+        void correccionConUnidadQueNoCorresponde() throws Exception {
+            mockMvc.perform(put("/donaciones/{id}/datos", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(correccion("Agua", "unidades", null, "Eran botellas de agua")))
+                    .andExpect(status().isBadRequest());
+
+            verify(comandos, never()).corregirDatos(any(), any());
         }
 
         @Test
@@ -552,8 +769,8 @@ class DonacionesControllerTest {
         @DisplayName("Devuelve 400 si falta la cantidad, informada como faltante y no como cero")
         void cantidadFaltante() throws Exception {
             String sinCantidad = """
-                    {"subcategoria":"arroz","descripcion":"Bien corregido","unidad":"kg"}
-                    """;
+                    {"subcategoria":"arroz","descripcion":"Bien corregido","unidad":"kg","fechaVencimiento":"%s"}
+                    """.formatted(VENCIMIENTO);
 
             mockMvc.perform(patch("/donaciones/{id}/bien", idDonacion)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -599,21 +816,45 @@ class DonacionesControllerTest {
         }
 
         @Test
-        @DisplayName("DELETE devuelve 204 cuando la donación se elimina")
+        @DisplayName("Entrega 7: POST /donaciones/{id}/baja con motivo devuelve 204")
         void bajaOk() throws Exception {
-            mockMvc.perform(delete("/donaciones/{id}", idDonacion))
+            mockMvc.perform(post("/donaciones/{id}/baja", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"motivo\":\"Llegó rota\"}"))
                     .andExpect(status().isNoContent());
 
-            verify(comandos).eliminar(idDonacion);
+            verify(comandos).darDeBaja(idDonacion, "Llegó rota");
         }
 
         @Test
-        @DisplayName("DELETE devuelve 404 si la donación no existe")
-        void baja404() throws Exception {
-            doThrow(new DonacionNoEncontradaException(idDonacion)).when(comandos).eliminar(idDonacion);
+        @DisplayName("Entrega 7: la baja sin motivo es un 400 y no llega al servicio")
+        void bajaSinMotivo() throws Exception {
+            mockMvc.perform(post("/donaciones/{id}/baja", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"motivo\":\"  \"}"))
+                    .andExpect(status().isBadRequest());
 
-            mockMvc.perform(delete("/donaciones/{id}", idDonacion))
+            verify(comandos, never()).darDeBaja(any(), any());
+        }
+
+        @Test
+        @DisplayName("POST /donaciones/{id}/baja devuelve 404 si la donación no existe")
+        void baja404() throws Exception {
+            doThrow(new DonacionNoEncontradaException(idDonacion)).when(comandos).darDeBaja(idDonacion, "Llegó rota");
+
+            mockMvc.perform(post("/donaciones/{id}/baja", idDonacion)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"motivo\":\"Llegó rota\"}"))
                     .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("El DELETE anterior sigue andando, con el motivo como parámetro")
+        void deleteConMotivo() throws Exception {
+            mockMvc.perform(delete("/donaciones/{id}", idDonacion).param("motivo", "Limpieza"))
+                    .andExpect(status().isNoContent());
+
+            verify(comandos).darDeBaja(idDonacion, "Limpieza");
         }
     }
 

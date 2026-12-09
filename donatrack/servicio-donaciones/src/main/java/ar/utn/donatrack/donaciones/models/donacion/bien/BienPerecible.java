@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
 
@@ -40,5 +41,17 @@ public class BienPerecible extends Bien {
     @Override
     protected Object criterioDeSegmentacion() {
         return fechaVencimiento;
+    }
+
+    /** Entrega 6: el mismo bien con otra cantidad, para dividir una donación. */
+    @Override
+    public Bien copiaCon(BigDecimal cantidad) {
+        return BienPerecible.builder()
+                .subcategoria(subcategoria)
+                .descripcion(descripcion)
+                .foto(foto)
+                .cantidad(cantidad)
+                .unidad(unidad).fechaVencimiento(fechaVencimiento)
+                .build();
     }
 }

@@ -1,11 +1,17 @@
 package ar.utn.donatrack.logistica.services;
 
 import ar.utn.donatrack.logistica.dtos.request.CamionRequestDTO;
+import ar.utn.donatrack.logistica.dtos.request.UbicacionRequestDTO;
 import ar.utn.donatrack.logistica.dtos.response.CamionResponseDTO;
+import ar.utn.donatrack.logistica.exceptions.CamionNoEncontradoException;
+import ar.utn.donatrack.logistica.exceptions.OperacionCamionIlegalException;
 import ar.utn.donatrack.logistica.exceptions.PatenteDuplicadaException;
 import ar.utn.donatrack.logistica.interfaces.repositories.CamionRepositoryInterface;
+import ar.utn.donatrack.logistica.interfaces.repositories.RutaRepositoryInterface;
 import ar.utn.donatrack.logistica.models.flota.Camion;
 import ar.utn.donatrack.logistica.models.flota.EstadoCamion;
+import ar.utn.donatrack.logistica.models.planificacion.EstadoRuta;
+import ar.utn.donatrack.logistica.models.planificacion.Ruta;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -15,7 +21,11 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
+import ar.utn.donatrack.logistica.eventos.UbicacionRegistrada;
 
+import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,10 +36,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * Tests del CRUD de la flota.
- *
- * Cubren el alta: el camión nace DISPONIBLE y la patente no se repite.
- * Solo se mockea el repositorio: el service no tiene más colaboradores.
+ * Tests de la flota: alta, disponibilidad y última ubicación.
+ * Se mockean el repositorio de camiones y el de rutas.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("CamionService - alta y consulta de la flota")
@@ -38,14 +46,32 @@ class CamionServiceTest {
     @Mock
     private CamionRepositoryInterface repositorio;
 
+    @Mock
+    private RutaRepositoryInterface rutaRepositorio;
+
+    @Mock
+    private ApplicationEventPublisher eventos;
+
     @Captor
     private ArgumentCaptor<Camion> camionCaptor;
 
     private CamionService servicio;
+    private final UUID idCamion = UUID.randomUUID();
 
     @BeforeEach
     void crearServicio() {
-        servicio = new CamionService(repositorio);
+        servicio = new CamionService(repositorio, rutaRepositorio, eventos);
+    }
+
+    private Camion camionEn(EstadoCamion estado) {
+        return Camion.builder().id(idCamion).patente("AB123CD").estado(estado).build();
+    }
+
+    private UbicacionRequestDTO ubicacion() {
+        UbicacionRequestDTO dto = new UbicacionRequestDTO();
+        dto.setLatitud(-34.6);
+        dto.setLongitud(-58.4);
+        return dto;
     }
 
     private CamionRequestDTO dtoAlta() {
@@ -85,6 +111,115 @@ class CamionServiceTest {
             assertThatThrownBy(() -> servicio.registrar(dtoAlta()))
                     .isInstanceOf(PatenteDuplicadaException.class);
             verify(repositorio, never()).guardar(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("Disponibilidad")
+    class Disponibilidad {
+
+        @Test
+        @DisplayName("Un camión DISPONIBLE sin ruta abierta pasa a MANTENIMIENTO")
+        void pasaAMantenimiento() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.DISPONIBLE));
+
+            CamionResponseDTO resultado = servicio.pasarAMantenimiento(idCamion);
+
+            assertThat(resultado.getEstado()).isEqualTo(EstadoCamion.MANTENIMIENTO);
+            verify(repositorio).guardar(camionCaptor.capture());
+            assertThat(camionCaptor.getValue().getEstado()).isEqualTo(EstadoCamion.MANTENIMIENTO);
+        }
+
+        @Test
+        @DisplayName("Una ruta ya FINALIZADA no impide el mantenimiento")
+        void rutaFinalizadaNoImpide() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.DISPONIBLE));
+            when(rutaRepositorio.buscarPorCamionId(idCamion)).thenReturn(List.of(
+                    Ruta.builder().estado(EstadoRuta.FINALIZADA).build()));
+
+            assertThat(servicio.pasarAMantenimiento(idCamion).getEstado()).isEqualTo(EstadoCamion.MANTENIMIENTO);
+        }
+
+        @Test
+        @DisplayName("Rechaza el mantenimiento si el camión está EN_RUTA")
+        void rechazaEnRuta() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.EN_RUTA));
+
+            assertThatThrownBy(() -> servicio.pasarAMantenimiento(idCamion))
+                    .isInstanceOf(OperacionCamionIlegalException.class);
+            verify(repositorio, never()).guardar(any());
+        }
+
+        @Test
+        @DisplayName("Rechaza el mantenimiento si hay una ruta PLANIFICADA")
+        void rechazaRutaPlanificada() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.DISPONIBLE));
+            when(rutaRepositorio.buscarPorCamionId(idCamion)).thenReturn(List.of(
+                    Ruta.builder().estado(EstadoRuta.PLANIFICADA).build()));
+
+            assertThatThrownBy(() -> servicio.pasarAMantenimiento(idCamion))
+                    .isInstanceOf(OperacionCamionIlegalException.class);
+            verify(repositorio, never()).guardar(any());
+        }
+
+        @Test
+        @DisplayName("Volver a disponible solo sale de MANTENIMIENTO")
+        void vuelveADisponible() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.MANTENIMIENTO));
+
+            assertThat(servicio.volverADisponible(idCamion).getEstado()).isEqualTo(EstadoCamion.DISPONIBLE);
+        }
+
+        @Test
+        @DisplayName("No vuelve a disponible si ya lo está")
+        void yaDisponible() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.DISPONIBLE));
+
+            assertThatThrownBy(() -> servicio.volverADisponible(idCamion))
+                    .isInstanceOf(OperacionCamionIlegalException.class);
+            verify(repositorio, never()).guardar(any());
+        }
+    }
+
+    @Nested
+    @DisplayName("Última ubicación")
+    class Ubicacion {
+
+        @Test
+        @DisplayName("Con el camión EN_RUTA guarda el punto y la hora del servidor")
+        void registraPunto() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.EN_RUTA));
+            LocalDateTime antes = LocalDateTime.now().minusSeconds(1);
+
+            CamionResponseDTO resultado = servicio.registrarUbicacion(idCamion, ubicacion());
+
+            assertThat(resultado.getLatitud()).isEqualTo(-34.6);
+            assertThat(resultado.getLongitud()).isEqualTo(-58.4);
+            assertThat(resultado.getUbicacionActualizadaEn()).isAfter(antes);
+            verify(repositorio).guardar(camionCaptor.capture());
+            assertThat(camionCaptor.getValue().getLatitud()).isEqualTo(-34.6);
+            // Entrega 7: el seguimiento en vivo y las métricas se enteran por este evento.
+            verify(eventos).publishEvent(new UbicacionRegistrada(idCamion));
+        }
+
+        @Test
+        @DisplayName("Rechaza la ubicación si el camión no está en ruta")
+        void rechazaSiNoEstaEnRuta() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(camionEn(EstadoCamion.DISPONIBLE));
+
+            assertThatThrownBy(() -> servicio.registrarUbicacion(idCamion, ubicacion()))
+                    .isInstanceOf(OperacionCamionIlegalException.class);
+            verify(repositorio, never()).guardar(any());
+            verify(eventos, never()).publishEvent(any(Object.class));
+        }
+
+        @Test
+        @DisplayName("Responde que no existe si el id no está en la flota")
+        void camionInexistente() {
+            when(repositorio.buscarPorId(idCamion)).thenReturn(null);
+
+            assertThatThrownBy(() -> servicio.registrarUbicacion(idCamion, ubicacion()))
+                    .isInstanceOf(CamionNoEncontradoException.class);
         }
     }
 }

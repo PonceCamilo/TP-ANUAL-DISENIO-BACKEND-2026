@@ -1,5 +1,8 @@
 package ar.utn.donatrack.donaciones.integracion;
 
+import ar.utn.donatrack.donaciones.seguridad.SeguridadDePrueba;
+import org.springframework.context.annotation.Import;
+
 import ar.utn.donatrack.donaciones.models.donacion.CambioEstado;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioDonaciones;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
@@ -32,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:logistica_integracion;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
 @AutoConfigureMockMvc
+@Import(SeguridadDePrueba.class)
 @DisplayName("Integración: callbacks de logística")
 class LogisticaIntegracionTest {
 
@@ -73,7 +77,7 @@ class LogisticaIntegracionTest {
     /** Una donación asignada a la entidad, llevada a mano hasta el estado indicado. */
     private UUID donacionEn(String... estados) throws Exception {
         String donacion = """
-                {"idDonante":"%s","descripcion":"Colecta","bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg"}]}
+                {"idDonante":"%s","descripcion":"Colecta","bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg","fechaVencimiento":"2099-12-31"}]}
                 """.formatted(idDonante);
         UUID id = UUID.fromString(enviar(post("/donaciones").contentType(MediaType.APPLICATION_JSON).content(donacion))
                 .get(0).get("id").asText());

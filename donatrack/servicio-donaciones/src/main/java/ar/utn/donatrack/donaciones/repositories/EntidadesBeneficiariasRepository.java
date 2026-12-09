@@ -5,6 +5,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Repository;
 import ar.utn.donatrack.donaciones.util.SolicitudPagina;
+import ar.utn.donatrack.donaciones.util.NormalizadorEmail;
 import ar.utn.donatrack.donaciones.util.Pagina;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioEntidadesBeneficiarias;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
@@ -13,6 +14,8 @@ import lombok.RequiredArgsConstructor;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,6 +48,12 @@ public class EntidadesBeneficiariasRepository implements RepositorioEntidadesBen
         return new Pagina<>(resultado.getContent(), pagina.numero(), pagina.tamanio(), resultado.getTotalElements());
     }
 
+    public Pagina<EntidadBeneficiaria> buscarPorEmail(String email, SolicitudPagina pagina) {
+        Page<EntidadBeneficiaria> resultado = jpa.buscarPorEmail(
+                NormalizadorEmail.normalizar(email), PageRequest.of(pagina.numero(), pagina.tamanio(), ORDEN_LISTADO));
+        return new Pagina<>(resultado.getContent(), pagina.numero(), pagina.tamanio(), resultado.getTotalElements());
+    }
+
     public Optional<EntidadBeneficiaria> buscarPorId(UUID id) {
         return jpa.findById(id);
     }
@@ -55,5 +64,21 @@ public class EntidadesBeneficiariasRepository implements RepositorioEntidadesBen
 
     public void eliminar(EntidadBeneficiaria entidad) {
         jpa.delete(entidad);
+    }
+
+    public List<String> subcategoriasDeNecesidades() {
+        return jpa.subcategoriasDeNecesidades();
+    }
+
+    @Override
+    public List<EntidadBeneficiaria> conNecesidadesDe(String subcategoriaNormalizada) {
+        return jpa.conNecesidadesDe(subcategoriaNormalizada);
+    }
+
+    @Override
+    public Map<String, Long> contarNecesidadesPorSubcategoria() {
+        return jpa.necesidadesPorSubcategoria().stream().collect(Collectors.toMap(
+                EntidadBeneficiariaJpaRepository.TotalPorSubcategoria::getSubcategoria,
+                EntidadBeneficiariaJpaRepository.TotalPorSubcategoria::getTotal));
     }
 }

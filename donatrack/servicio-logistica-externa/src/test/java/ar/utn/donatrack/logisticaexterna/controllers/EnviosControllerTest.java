@@ -15,6 +15,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.LocalDate;
 import java.util.List;
 
+import static org.mockito.ArgumentMatchers.eq;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -35,7 +37,8 @@ class EnviosControllerTest {
 
     private EnvioResponse envio(String estado) {
         return new EnvioResponse("EXT-1", "don-123", "Comedor", "Medrano 951", estado,
-                null, null, "http://externo/envios/EXT-1", LocalDate.now(), List.of());
+                null, null, "http://externo/envios/EXT-1", LocalDate.now(), List.of(),
+                null, null, null, List.of());
     }
 
     @Test
@@ -65,11 +68,24 @@ class EnviosControllerTest {
     @Test
     @DisplayName("Una transición ilegal responde 409")
     void transicionIlegal() throws Exception {
-        when(envioService.entregar("EXT-1"))
+        when(envioService.entregar(eq("EXT-1"), any()))
                 .thenThrow(new TransicionEnvioIlegalException("EXT-1", EstadoEnvio.ACEPTADO, EstadoEnvio.ENTREGADO));
 
-        mockMvc.perform(post("/api/v1/envios/{id}/entrega", "EXT-1"))
+        mockMvc.perform(post("/api/v1/envios/{id}/entrega", "EXT-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fotos\":[\"https://fotos.example/a.jpg\"]}"))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Entregar sin fotos responde 400 y no llama al service")
+    void entregarSinFotos() throws Exception {
+        mockMvc.perform(post("/api/v1/envios/{id}/entrega", "EXT-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"fotos\":[]}"))
+                .andExpect(status().isBadRequest());
+
+        verify(envioService, never()).entregar(any(), any());
     }
 
     @Test

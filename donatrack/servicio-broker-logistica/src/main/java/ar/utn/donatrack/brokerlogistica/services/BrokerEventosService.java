@@ -46,6 +46,7 @@ public class BrokerEventosService {
             case "INICIO_RUTA" -> DonacionesClient.INICIO_RUTA;
             case "ENTREGA_CONFIRMADA" -> DonacionesClient.ENTREGA_EXITOSA;
             case "ENTREGA_NO_RECIBIDA" -> DonacionesClient.ENTREGA_FALLIDA;
+            case "REGRESO_DEPOSITO" -> DonacionesClient.REGRESO_DEPOSITO;
             default -> throw new EventoInvalidoException("Tipo de evento de DONATRACK desconocido: " + tipo);
         };
         log.info("[Broker] Evento {} de DONATRACK", tipo);
@@ -79,7 +80,8 @@ public class BrokerEventosService {
                         idDonacion,
                         uuidDerivado("vehiculo-externo:" + vehiculo),
                         vehiculo,
-                        evento.ocurridoEn() != null ? evento.ocurridoEn() : LocalDateTime.now()));
+                        evento.ocurridoEn() != null ? evento.ocurridoEn() : LocalDateTime.now(),
+                        evento.fotos() == null ? List.of() : evento.fotos()));
             }
             case "FALLIDO" -> donacionesClient.reenviar(DonacionesClient.ENTREGA_FALLIDA, new EntregaFallidaCallback(
                     idDonacion,

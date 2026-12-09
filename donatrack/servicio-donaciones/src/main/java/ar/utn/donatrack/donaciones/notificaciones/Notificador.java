@@ -1,5 +1,9 @@
 package ar.utn.donatrack.donaciones.notificaciones;
 
+import ar.utn.donatrack.donaciones.models.donacion.ProveedorLogistica;
+
+import ar.utn.donatrack.donaciones.models.donacion.Donacion;
+
 import ar.utn.donatrack.donaciones.clientes.NotificacionClient;
 import ar.utn.donatrack.donaciones.config.DonacionesProperties;
 import ar.utn.donatrack.donaciones.models.contacto.Canal;
@@ -59,10 +63,21 @@ public class Notificador {
 
     /** Si la entidad no existe (o no se pudo leer), igual avisa a la persona, sin el nombre. */
     public void donacionAsignada(PersonaDonante donante, EntidadBeneficiaria entidad) {
-        enviar(destinoDe(entidad), "Se te asignó una nueva donación según tus necesidades registradas.");
+        donacionAsignada(donante, entidad, null);
+    }
+
+    /**
+     * Entrega 6: el aviso dice qué se asignó. Antes decía siempre "según tus
+     * necesidades registradas", aunque la administración hubiera elegido la
+     * entidad por otro criterio.
+     */
+    public void donacionAsignada(PersonaDonante donante, EntidadBeneficiaria entidad, Donacion donacion) {
+        String que = donacion == null ? "" : " (" + donacion.resumen() + ")";
+        enviar(destinoDe(entidad), "La organización te asignó una donación" + que
+                + ". Te avisamos cuando salga hacia tu entidad.");
         enviar(destinoDe(donante), entidad == null
-                ? "Tu donación fue asignada a una entidad beneficiaria."
-                : "Tu donación fue asignada a " + entidad.getRazonSocial() + ".");
+                ? "Tu donación" + que + " fue asignada a una entidad beneficiaria."
+                : "Tu donación" + que + " fue asignada a " + entidad.getRazonSocial() + ".");
     }
 
     public void inicioDeRuta(PersonaDonante donante, EntidadBeneficiaria entidad, String urlMapa) {
@@ -70,6 +85,48 @@ public class Notificador {
                 + "Podés seguir la entrega en tiempo real: " + urlMapa);
         enviar(destinoDe(donante), "Tu donación está siendo entregada. "
                 + "Seguí el recorrido en tiempo real: " + urlMapa);
+    }
+
+    /**
+     * El enlace del aviso es siempre una página del front, nunca la API del proveedor.
+     * Con logística propia va al mapa de la ruta; la persona donante lo abre con su
+     * donación, que el front verifica antes de mostrarla. Con logística externa va al
+     * mapa del envío ({@code /tracking/envio/{seguimiento}?donacion=}). Donante y
+     * entidad llevan el id de la donación: el front exige sesión y comprueba que
+     * quien abre sea el dueño. {@code urlProveedor} es la ficha JSON del externo
+     * (la sigue usando el mapa por detrás) y no se escribe en el aviso.
+     */
+    public void inicioDeRuta(PersonaDonante donante, EntidadBeneficiaria entidad, Donacion donacion,
+                             UUID idRuta, String urlProveedor) {
+        boolean propia = donacion.getProveedorLogistica() == null
+                || donacion.getProveedorLogistica() == ProveedorLogistica.DONATRACK;
+        String base = propiedades.notificaciones().urlFrontend().replaceAll("/+$", "");
+        String paraLaEntidad = propia
+                ? base + "/tracking/ruta/" + idRuta
+                : mapaDelEnvioExterno(base, donacion);
+        String paraLaPersona = propia && paraLaEntidad != null
+                ? paraLaEntidad + "?donacion=" + donacion.getId()
+                : paraLaEntidad;
+        String que = donacion.resumen();
+        enviar(destinoDe(entidad), avisoDeSalida(
+                "El camión con tu donación (" + que + ") está en camino.",
+                "Podés seguir la entrega en tiempo real: ", paraLaEntidad));
+        enviar(destinoDe(donante), avisoDeSalida(
+                "Tu donación (" + que + ") está siendo entregada.",
+                "Seguí el recorrido en tiempo real: ", paraLaPersona));
+    }
+
+    /** Página del front para un envío externo. Null si todavía no hay id de seguimiento. */
+    private static String mapaDelEnvioExterno(String base, Donacion donacion) {
+        String seguimiento = donacion.getIdSeguimientoLogistica();
+        if (seguimiento == null || seguimiento.isBlank()) {
+            return null;
+        }
+        return base + "/tracking/envio/" + seguimiento + "?donacion=" + donacion.getId();
+    }
+
+    private static String avisoDeSalida(String texto, String introduccion, String link) {
+        return link == null ? texto : texto + " " + introduccion + link;
     }
 
     public void entregaExitosa(PersonaDonante donante, EntidadBeneficiaria entidad, String comprobante) {
@@ -84,7 +141,8 @@ public class Notificador {
         enviar(destinoDe(donante), "La entrega de tu donación no pudo concretarse. Motivo: " + motivo
                 + (replanificable ? " Se intentará nuevamente." : ""));
         enviar(Optional.of(new Destino(propiedades.notificaciones().emailAdmin(), Canal.EMAIL)),
-                "ALERTA: Entrega fallida para donación " + idDonacion + ". Motivo: " + motivo
+                "ALERTA: Entrega fallida para donación " + idDonacion
+                        + (entidad == null ? "" : " (destino: " + entidad.getRazonSocial() + ")") + ". Motivo: " + motivo
                         + (replanificable ? " | Replanificable." : " | No replanificable."));
     }
 

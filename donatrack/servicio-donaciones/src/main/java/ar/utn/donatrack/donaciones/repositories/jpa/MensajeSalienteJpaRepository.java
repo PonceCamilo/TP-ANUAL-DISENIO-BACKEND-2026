@@ -2,6 +2,7 @@ package ar.utn.donatrack.donaciones.repositories.jpa;
 
 import ar.utn.donatrack.donaciones.salida.EstadoMensaje;
 import ar.utn.donatrack.donaciones.salida.MensajeSaliente;
+import ar.utn.donatrack.donaciones.salida.ResumenDeSalida;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -27,6 +28,11 @@ public interface MensajeSalienteJpaRepository extends JpaRepository<MensajeSalie
                                        @Param("ahora") LocalDateTime ahora, Pageable pagina);
 
     long countByEstado(EstadoMensaje estado);
+
+    /** Los que no están en ese estado, agrupados por destino y estado (métricas de la Entrega 7). */
+    @Query("SELECT new ar.utn.donatrack.donaciones.salida.ResumenDeSalida(m.destino, m.estado, COUNT(m), MIN(m.creado)) "
+            + "FROM MensajeSaliente m WHERE m.estado <> :estado GROUP BY m.destino, m.estado")
+    List<ResumenDeSalida> resumirSinEnviar(@Param("estado") EstadoMensaje estado);
 
     List<MensajeSaliente> findByDestino(String destino);
 

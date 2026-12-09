@@ -6,6 +6,8 @@ import ar.utn.donatrack.donaciones.models.contacto.Canal;
 import ar.utn.donatrack.donaciones.models.contacto.Email;
 import ar.utn.donatrack.donaciones.models.contacto.Telefono;
 import ar.utn.donatrack.donaciones.models.contacto.Whatsapp;
+import ar.utn.donatrack.donaciones.models.donacion.Donacion;
+import ar.utn.donatrack.donaciones.models.donacion.ProveedorLogistica;
 import ar.utn.donatrack.donaciones.models.donante.PersonaHumana;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
 import org.junit.jupiter.api.DisplayName;
@@ -19,6 +21,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
@@ -91,6 +94,45 @@ class NotificadorTest {
         verify(cliente).enviarNotificacion(eq("2222"), eq("Tu donación fue asignada a una entidad beneficiaria."),
                 eq("WHATSAPP"));
         verifyNoMoreInteractions(cliente);
+    }
+
+    @Test
+    @DisplayName("Logística externa: el aviso abre el mapa del front, no la API del proveedor")
+    void avisoExternoVaAlMapaDelFront() {
+        Donacion donacion = new Donacion();
+        donacion.asignarA(EntidadBeneficiaria.builder().razonSocial("Comedor").build());
+        donacion.despacharA(ProveedorLogistica.EXTERNA, "EXT-B0471A77");
+        EntidadBeneficiaria entidad = EntidadBeneficiaria.builder().razonSocial("Comedor")
+                .contactos(List.of(Email.builder().valor("e@mail.com").build())).build();
+        String apiDelProveedor = "http://localhost:8086/api/v1/envios/EXT-B0471A77";
+        String mapa = "http://localhost:8080/tracking/envio/EXT-B0471A77?donacion=" + donacion.getId();
+
+        notificador.inicioDeRuta(donanteCon(Canal.EMAIL), entidad, donacion, UUID.randomUUID(), apiDelProveedor);
+
+        verify(cliente).enviarNotificacion(eq("e@mail.com"), contains(mapa), eq("EMAIL"));
+        verify(cliente).enviarNotificacion(eq("otra@mail.com"), contains(mapa), eq("EMAIL"));
+        verify(cliente, times(0)).enviarNotificacion(anyString(), contains("8086"), anyString());
+        verify(cliente, times(0)).enviarNotificacion(anyString(), contains("/api/v1/envios/"), anyString());
+    }
+
+    @Test
+    @DisplayName("Logística propia: la ruta del front, y la donación solo en el aviso de la persona")
+    void avisoPropioVaAlMapaDeLaRuta() {
+        Donacion donacion = new Donacion();
+        donacion.asignarA(EntidadBeneficiaria.builder().razonSocial("Comedor").build());
+        donacion.despacharA(ProveedorLogistica.DONATRACK, "entrega-1");
+        EntidadBeneficiaria entidad = EntidadBeneficiaria.builder().razonSocial("Comedor")
+                .contactos(List.of(Email.builder().valor("e@mail.com").build())).build();
+        UUID ruta = UUID.randomUUID();
+
+        notificador.inicioDeRuta(donanteCon(Canal.EMAIL), entidad, donacion, ruta,
+                "http://localhost:8086/api/v1/envios/no-usar");
+
+        verify(cliente).enviarNotificacion(eq("e@mail.com"),
+                contains("http://localhost:8080/tracking/ruta/" + ruta), eq("EMAIL"));
+        verify(cliente).enviarNotificacion(eq("otra@mail.com"),
+                contains("http://localhost:8080/tracking/ruta/" + ruta + "?donacion=" + donacion.getId()), eq("EMAIL"));
+        verify(cliente, times(0)).enviarNotificacion(eq("e@mail.com"), contains("?donacion="), eq("EMAIL"));
     }
 
     @Test

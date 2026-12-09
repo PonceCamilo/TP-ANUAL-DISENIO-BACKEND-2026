@@ -182,8 +182,11 @@ class ManejadoresLogisticaTest {
 
             inicioDeRuta.procesar(evento(donacion.getId()));
 
-            verify(notificacionClient).enviarNotificacion(eq(EMAIL_ENTIDAD), contains(URL_MAPA), eq("EMAIL"));
-            verify(notificacionClient).enviarNotificacion(eq(EMAIL_DONANTE), contains(URL_MAPA), eq("EMAIL"));
+            // Entrega 6: el enlace va al mapa del front; la persona donante lo abre con su donación.
+            verify(notificacionClient).enviarNotificacion(eq(EMAIL_ENTIDAD), contains("/tracking/ruta/"), eq("EMAIL"));
+            verify(notificacionClient).enviarNotificacion(eq(EMAIL_DONANTE),
+                    contains("?donacion=" + donacion.getId()), eq("EMAIL"));
+            assertThat(donacion.getIdRutaLogistica()).isNotNull();
         }
 
         @Test
@@ -209,13 +212,30 @@ class ManejadoresLogisticaTest {
         }
 
         @Test
-        @DisplayName("Lanza 404 si alguna donación del evento no existe")
+        @DisplayName("Lanza 404 si ninguna donación del evento existe")
         void donacionInexistente() {
             UUID idInexistente = UUID.randomUUID();
             when(donacionesRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of());
 
             assertThatThrownBy(() -> inicioDeRuta.procesar(evento(idInexistente)))
                     .isInstanceOf(DonacionNoEncontradaException.class);
+        }
+
+        @Test
+        @DisplayName("Una donación que Donaciones no conoce se ignora: las demás de la ruta pasan igual")
+        void ignoraLasDesconocidas() {
+            // Entrega 7: un dato de ejemplo de Logística en la ruta dejaba a todas las
+            // demás en LISTA_PARA_ENTREGAR, porque el aviso no se repite.
+            prepararParaInicioDeRuta();
+            UUID ajena = UUID.randomUUID();
+            when(donacionesRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of(donacion));
+            when(entidadesRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of(entidad));
+            when(donanteRepositorio.obtenerPorIds(anyCollection())).thenReturn(List.of(donanteConEmail(EMAIL_DONANTE)));
+
+            inicioDeRuta.procesar(evento(ajena, donacion.getId()));
+
+            assertThat(donacion.estaEnEstado("EN_TRASLADO")).isTrue();
+            verify(donacionesRepositorio).guardar(donacion);
         }
 
         @Test

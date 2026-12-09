@@ -1,10 +1,12 @@
 package ar.utn.donatrack.donaciones.mappers;
 
+import ar.utn.donatrack.donaciones.util.Cantidades;
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.DonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.response.BienResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.CambioEstadoResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.DonacionResponseDTO;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.CambioEstado;
 import ar.utn.donatrack.donaciones.models.donacion.CargaDonacion;
@@ -13,6 +15,7 @@ import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienConEstado;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienGenerico;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienPerecible;
+import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -28,9 +31,15 @@ public class DonacionMapper {
                 .descripcion(donacion.getDescripcion())
                 .fechaDonacion(donacion.getFechaDonacion())
                 .subcategoria(donacion.getSubcategoria() != null ? donacion.getSubcategoria().getTipo() : null)
+                .categoria(Categoria.de(donacion.getSubcategoria()).name())
+                .subcategoriaPropuesta(Categoria.esPropuesta(donacion.getSubcategoria()))
                 .estado(donacion.getEstado().nombre())
                 .proveedorLogistica(donacion.getProveedorLogistica())
                 .idSeguimientoLogistica(donacion.getIdSeguimientoLogistica())
+                .idRutaLogistica(donacion.getIdRutaLogistica())
+                .fechaEntrega(donacion.getFechaEntrega())
+                .fotosEntrega(List.copyOf(donacion.getFotosEntrega()))
+                .tieneBienesVencidos(donacion.tieneBienesVencidosAl(FechaHoraArgentina.hoy()))
                 .bienes(toBienesDTO(donacion.getBienes()))
                 .historialEstados(toHistorialDTO(donacion.getHistorialEstados()))
                 .build();
@@ -80,9 +89,10 @@ public class DonacionMapper {
                 .id(bien.getId())
                 .tipo(bien.tipo())
                 .subcategoria(bien.getSubcategoria() != null ? bien.getSubcategoria().getTipo() : null)
+                .categoria(Categoria.de(bien.getSubcategoria()).name())
                 .descripcion(bien.getDescripcion())
                 .foto(bien.getFoto())
-                .cantidad(bien.getCantidad())
+                .cantidad(Cantidades.normalizar(bien.getCantidad()))
                 .unidad(bien.getUnidad())
                 .esNuevo(bien.nuevo().orElse(null))
                 .fechaVencimiento(bien.vencimiento().orElse(null))

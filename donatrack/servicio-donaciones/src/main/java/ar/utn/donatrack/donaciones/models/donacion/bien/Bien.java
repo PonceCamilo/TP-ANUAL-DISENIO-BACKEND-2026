@@ -16,6 +16,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
@@ -61,13 +62,16 @@ public abstract class Bien {
     @Column(name = "descripcion")
     protected String descripcion;
 
-    /** URL o path a la foto. */
-    @Column(name = "foto")
+    /** URL de la foto (Entrega 6: hasta 2048 caracteres, migración V5). */
+    @Column(name = "foto", length = 2048)
     protected String foto;
 
-    /** ej: 15 sillas → cantidad = 15, unidad = "unidades". */
-    @Column(name = "cantidad")
-    protected int cantidad;
+    /**
+     * ej: 15 sillas → cantidad = 15, unidad = "unidades"; 4,5 kg de harina → cantidad = 4.5, unidad = "kg".
+     * Entrega 7: decimal (migración V8). Solo kilos y litros llevan decimales, hasta 2 (ver Cantidades).
+     */
+    @Column(name = "cantidad", precision = 12, scale = 2)
+    protected BigDecimal cantidad;
 
     /** ej: "kg", "litros", "unidades". */
     @Column(name = "unidad")
@@ -101,5 +105,13 @@ public abstract class Bien {
     protected abstract Object criterioDeSegmentacion();
 
     public record ClaveDeSegmentacion(Subcategoria subcategoria, TipoBien tipo, Object criterio) {
+    }
+
+    /** Entrega 6: el mismo bien con otra cantidad (para dividir una donación). */
+    public abstract Bien copiaCon(BigDecimal cantidad);
+
+    /** La administración unificó su subcategoría con otra existente (ver Donacion.cambiarSubcategoria). */
+    public void cambiarSubcategoria(Subcategoria nueva) {
+        this.subcategoria = nueva;
     }
 }

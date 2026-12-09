@@ -25,6 +25,10 @@ public class Envio {
     private EstadoEnvio estado;
     private String vehiculo;
     private String motivoFallo;
+    private Double latitud;
+    private Double longitud;
+    private LocalDateTime ubicacionActualizadaEn;
+    private List<String> fotos = List.of();
 
     public Envio(String trackingId, String shipmentRef, String destinatario, String domicilio, LocalDate fechaEstimadaEntrega) {
         this.trackingId = trackingId;
@@ -42,8 +46,23 @@ public class Envio {
         this.motivoFallo = null;
     }
 
-    public void entregar() {
+    /** Un solo punto. Cada despacho lo pisa con el lugar desde el que sale. */
+    public void ubicar(double latitud, double longitud) {
+        this.latitud = latitud;
+        this.longitud = longitud;
+        this.ubicacionActualizadaEn = LocalDateTime.now();
+    }
+
+    public void entregar(List<String> fotos) {
+        List<String> validas = fotos == null ? List.of() : fotos.stream()
+                .filter(foto -> foto != null && !foto.isBlank())
+                .map(String::strip)
+                .toList();
+        if (validas.isEmpty()) {
+            throw new IllegalArgumentException("La entrega necesita al menos una foto");
+        }
         cambiarA(EstadoEnvio.ENTREGADO, "Entregado al destinatario");
+        this.fotos = List.copyOf(validas);
     }
 
     public void fallar(String motivo) {

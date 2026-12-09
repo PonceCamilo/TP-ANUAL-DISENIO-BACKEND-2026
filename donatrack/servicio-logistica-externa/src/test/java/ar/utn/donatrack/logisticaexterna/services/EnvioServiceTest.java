@@ -15,7 +15,9 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -45,7 +47,7 @@ class EnvioServiceTest {
 
     @BeforeEach
     void prepararEscenario() {
-        servicio = new EnvioService(new EnvioRepository(), notifier, BASE_URL, 2);
+        servicio = new EnvioService(new EnvioRepository(), notifier, BASE_URL, 2, -34.6037, -58.3816);
     }
 
     private EnvioResponse crearEnvio() {
@@ -79,6 +81,8 @@ class EnvioServiceTest {
         assertThat(evento.shipmentRef()).isEqualTo("don-123");
         assertThat(evento.vehiculo()).isEqualTo("AB123CD");
         assertThat(evento.trackingUrl()).isEqualTo(BASE_URL + envio.trackingId());
+        assertThat(servicio.consultar(envio.trackingId()).latitud()).isEqualTo(-34.6037);
+        assertThat(servicio.consultar(envio.trackingId()).longitud()).isEqualTo(-58.3816);
     }
 
     @Test
@@ -86,7 +90,7 @@ class EnvioServiceTest {
     void entregaYFalloAvisan() {
         EnvioResponse exitoso = crearEnvio();
         servicio.despachar(exitoso.trackingId(), "AB123CD");
-        servicio.entregar(exitoso.trackingId());
+        servicio.entregar(exitoso.trackingId(), List.of("https://fotos.example/a.jpg"));
 
         EnvioResponse fallido = crearEnvio();
         servicio.despachar(fallido.trackingId(), "AB123CD");
@@ -96,6 +100,7 @@ class EnvioServiceTest {
         assertThat(eventoCaptor.getAllValues()).extracting(EventoEnvio::status)
                 .containsExactly("EN_CAMINO", "ENTREGADO", "EN_CAMINO", "FALLIDO");
         assertThat(eventoCaptor.getAllValues().get(3).motivo()).isEqualTo("Destinatario ausente");
+        assertThat(eventoCaptor.getAllValues().get(1).fotos()).containsExactly("https://fotos.example/a.jpg");
     }
 
     @Test
@@ -103,8 +108,34 @@ class EnvioServiceTest {
     void transicionIlegalNoAvisa() {
         EnvioResponse envio = crearEnvio();
 
-        assertThatThrownBy(() -> servicio.entregar(envio.trackingId()))
+        assertThatThrownBy(() -> servicio.entregar(envio.trackingId(), List.of("https://fotos.example/a.jpg")))
                 .isInstanceOf(TransicionEnvioIlegalException.class);
         verify(notifier, never()).notificar(any());
+    }
+
+    @Test
+    @DisplayName("Entregar sin fotos no avisa")
+    void entregarSinFotosNoAvisa() {
+        EnvioResponse envio = crearEnvio();
+        servicio.despachar(envio.trackingId(), "AB123CD");
+
+        assertThatThrownBy(() -> servicio.entregar(envio.trackingId(), List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(notifier, times(1)).notificar(any());
+    }
+
+    @Test
+    @DisplayName("El reloj despacha los aceptados que ya esperaron, y no los recién creados")
+    void reloj() {
+        EnvioResponse viejo = crearEnvio();
+        EnvioResponse reciente = crearEnvio();
+
+        assertThat(servicio.despacharVencidos(Duration.ofHours(1), "EXTERNO")).isZero();
+        assertThat(servicio.consultar(viejo.trackingId()).estado()).isEqualTo("ACEPTADO");
+
+        assertThat(servicio.despacharVencidos(Duration.ZERO, "EXTERNO")).isEqualTo(2);
+        assertThat(servicio.consultar(viejo.trackingId()).estado()).isEqualTo("EN_CAMINO");
+        assertThat(servicio.consultar(reciente.trackingId()).vehiculo()).isEqualTo("EXTERNO");
+        verify(notifier, times(2)).notificar(any());
     }
 }

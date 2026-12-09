@@ -1,5 +1,58 @@
 services:
 
+  # Servicio de autenticación: maneja cuentas, login y JWT. Se comunica con el frontend para el login con Google. Se levanta en el puerto 8088
+  postgres-autenticacion:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: autenticacion_db
+      POSTGRES_USER: donatrack
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:-donatrack}
+    volumes:
+      - datos-autenticacion:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U donatrack -d autenticacion_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - donatrack-net
+
+  servicio-autenticacion:
+    build:
+      context: .
+      dockerfile: servicio-autenticacion/Dockerfile
+    ports:
+      - "8088:8088"
+    environment:
+      AUTH_DB_URL: jdbc:postgresql://postgres-autenticacion:5432/autenticacion_db
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-donatrack}
+      AUTH_KEY_FILE: /claves/jwt.pkcs8
+      # Obligatoria (al menos 32 caracteres, la misma en el front): sin ella el
+      # servicio no arranca y lo dice en el log.
+      AUTH_FRONTEND_KEY: ${AUTH_FRONTEND_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      AUTH_ADMINISTRADOR_EMAIL: ${AUTH_ADMINISTRADOR_EMAIL:-}
+      AUTH_ADMINISTRADOR_PASSWORD: ${AUTH_ADMINISTRADOR_PASSWORD:-}
+      # Clave entre servicios (X-DonaTrack-Servicio): la misma en Donaciones,
+      # Logística y el broker. El valor por defecto es solo para desarrollo local.
+      DONATRACK_SERVICIOS_KEY: ${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
+      # Enlaces de activación de las cuentas importadas: dirección del front y
+      # SMTP para mandarlos. Sin MAIL_HOST no sale ningún correo; con
+      # AUTH_ENLACE_EN_LOG=true el enlace se ve en el log (solo para probar).
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      AUTH_ENLACE_EN_LOG: ${AUTH_ENLACE_EN_LOG:-false}
+    volumes:
+      - claves-autenticacion:/claves
+    depends_on:
+      postgres-autenticacion:
+        condition: service_healthy
+    networks:
+      - donatrack-net
+
   # ══ INFRAESTRUCTURA ════════════════════════════════════════════════════════
 
   # Un único servidor PostgreSQL con una base por servicio.
@@ -20,7 +73,7 @@ services:
       - datos-postgres:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U donatrack"]
+      test: ["CMD-SHELL", "pg_isready -U donatrack -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -67,7 +120,9 @@ services:
       - "8081:8081"
     environment:
       - notificaciones.url=http://servicio-notificaciones:8084
+      - notificaciones.clave=${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
       - servicios.incentivos.url=http://servicio-incentivos:8083
+      - servicios.incentivos.clave=${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
       - servicios.broker-logistica.url=http://servicio-broker-logistica:8087
       - spring.datasource.url=jdbc:postgresql://postgres:5432/donaciones_db
       - spring.datasource.username=donatrack
@@ -75,6 +130,23 @@ services:
       - notificaciones.transporte=amqp
       - spring.rabbitmq.host=rabbitmq
       - spring.docker.compose.enabled=false
+      # Entrega 6: claves públicas para validar el JWT del Servicio de
+      # Autenticación. Se piden con el primer token, así que Donaciones no
+      # necesita esperar a que ese servicio arranque.
+      - donaciones.seguridad.claves-publicas-url=http://servicio-autenticacion:8088/api/autenticacion/claves-publicas
+      # Entrega 7: clave que tiene que traer el broker en /logistica/eventos. Vacía,
+      # no se pide: se enciende cuando el broker la mande.
+      - donaciones.seguridad.clave-eventos=${DONACIONES_CLAVE_EVENTOS:-}
+      # Requisito 20: las personas que carga la administración (CSV o alta
+      # manual) reciben una cuenta en Autenticación para activar. Se avisa con
+      # la clave entre servicios, la misma que tiene Autenticación.
+      - donaciones.cuentas.url=http://servicio-autenticacion:8088
+      # Las alertas operativas van a la cuenta de administración, y los avisos
+      # de inicio de ruta enlazan al mapa del front.
+      - donaciones.notificaciones.email-admin=${AUTH_ADMINISTRADOR_EMAIL:-admin@donatrack.org}
+      - donaciones.notificaciones.url-frontend=${FRONTEND_URL:-http://localhost:8080}
+      - donaciones.cuentas.avisar-importados=true
+      - donaciones.cuentas.clave=${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
     depends_on:
       # service_healthy y no solo depends_on: el servicio arranca recién cuando
       # la base acepta conexiones, si no Hibernate falla al generar el esquema.
@@ -94,11 +166,22 @@ services:
     container_name: donatrack-notificaciones
     ports:
       - "8084:8084"
+      # Entrega 7: puerto del servidor gRPC (Suscribir), para que el front lo
+      # consuma en tiempo real sin tener que hacer polling.
+      - "9094:9094"
     environment:
       - spring.datasource.url=jdbc:postgresql://postgres:5432/notificaciones_db
       - spring.datasource.username=donatrack
       - spring.datasource.password=donatrack
       - spring.rabbitmq.host=rabbitmq
+      # La imagen usa UTC. Sin esto, LocalDateTime.now() guarda la fecha de la
+      # notificacion tres horas adelante de Argentina (mismo caso que Logistica).
+      - TZ=America/Argentina/Buenos_Aires
+      # Entrega 6: leer pide el JWT de Autenticación; la clave del front (la misma
+      # que en Autenticación y en el front) y la clave entre servicios.
+      - servicios.autenticacion.jwk-set-uri=http://servicio-autenticacion:8088/api/autenticacion/claves-publicas
+      - notificaciones.seguridad.clave-frontend=${AUTH_FRONTEND_KEY:-}
+      - notificaciones.seguridad.clave-servicios=${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
       - spring.docker.compose.enabled=false
     depends_on:
       postgres:
@@ -123,6 +206,9 @@ services:
       SPRING_DATASOURCE_USERNAME: donatrack
       SPRING_DATASOURCE_PASSWORD: donatrack
       NOTIFICACIONES_TRANSPORTE: amqp
+      SERVICIOS_AUTENTICACION_JWK_SET_URI: http://servicio-autenticacion:8088/api/autenticacion/claves-publicas
+      # Entrega 6: clave con la que Donaciones manda los avisos de donación.
+      DONATRACK_SERVICIOS_KEY: ${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_DOCKER_COMPOSE_ENABLED: "false"
     depends_on:
@@ -140,12 +226,27 @@ services:
     container_name: donatrack-servicio-logistica
     ports:
       - "8085:8085"
+      # Entrega 7: gRPC del seguimiento en vivo. Lo usa el front (otro compose), por eso
+      # se publica. El 8090 de Actuator NO se publica: solo lo ven Prometheus y el broker.
+      - "9095:9095"
     environment:
       SERVER_PORT: 8085
+      # La imagen usa UTC. Sin esto, LocalDateTime.now() guarda la ubicación
+      # (y el inicio de ruta y la entrega) tres horas adelante de Argentina.
+      TZ: America/Argentina/Buenos_Aires
+      GRPC_PUERTO: 9095
+      MANAGEMENT_PORT: 8090
+      SALUD_DETALLE: always
+      # Sin el compose de observabilidad no hay Zipkin: no se mandan trazas (los logs
+      # igual llevan traceId). docker-compose.observabilidad.yml lo sube a 1.0.
+      TRACING_PROBABILIDAD: "0"
       INTEGRACIONES_PROVEEDOR_RUTEO_URL: http://localhost:8085/ruteo/planificar
       INTEGRACIONES_BROKER_EVENTOS_URL: http://servicio-broker-logistica:8087/api/broker/eventos/donatrack
       SPRING_DOCKER_COMPOSE_ENABLED: "false"
       SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/logistica?replicaSet=rs0&directConnection=true
+      # Entrega 6: valida el JWT de Autenticación y acepta la clave del broker.
+      AUTH_CLAVES_PUBLICAS_URL: http://servicio-autenticacion:8088/api/autenticacion/claves-publicas
+      DONATRACK_SERVICIOS_KEY: ${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
     depends_on:
       mongo:
         condition: service_healthy
@@ -207,8 +308,16 @@ services:
       SERVER_PORT: 8087
       BROKER_DONACIONES_URL: http://servicio-donaciones:8081
       BROKER_PROVEEDORES_DONATRACK_URL: http://servicio-logistica:8085
+      # Entrega 7: el readiness de Logística (puerto interno) dice si de verdad puede
+      # planificar: Mongo y el proveedor de ruteo arriba, no solo el proceso.
+      BROKER_PROVEEDORES_DONATRACK_HEALTH_URL: http://servicio-logistica:8090/actuator/health/readiness
       BROKER_PROVEEDORES_EXTERNA_URL: http://servicio-logistica-externa:8086
       BROKER_PROVEEDORES_PRIORIDAD: DONATRACK,EXTERNA
+      MANAGEMENT_PORT: 8091
+      SALUD_DETALLE: always
+      TRACING_PROBABILIDAD: "0"
+      # Entrega 6: clave que manda a servicio-logistica al planificar.
+      DONATRACK_SERVICIOS_KEY: ${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
     networks:
       - donatrack-net
 
@@ -217,6 +326,8 @@ networks:
     driver: bridge
 
 volumes:
+  datos-autenticacion:
+  claves-autenticacion:
   # Los datos sobreviven a docker compose down. Para arrancar de cero:
   # docker compose down -v
   #

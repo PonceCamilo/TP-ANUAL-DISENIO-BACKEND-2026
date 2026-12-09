@@ -39,7 +39,7 @@ skinparam package {
     FontColor #444444
 }
 
-' Modelo de dominio de servicio-donaciones (paquete ar.utn.donatrack.donaciones.models).
+' Modelo de dominio de servicio-donaciones (paquete ar.utn.donatrack.donaciones.models), Entregas 5 a 7.
 ' No se dibujan getters/setters/builders generados por Lombok.
 ' {transient}: atributo @Transient (no se persiste). <<embeddable>>: @Embeddable.
 ' <<valor>>: objeto de valor que no se persiste aparte (record o snapshot).
@@ -317,7 +317,11 @@ package donacion {
         protected fechaAsignacion: LocalDate
         protected proveedorLogistica: ProveedorLogistica
         protected idSeguimientoLogistica: String
+        protected idRutaLogistica: UUID
         protected fechaBaja: LocalDateTime
+        protected motivoBaja: String
+        protected fechaEntrega: LocalDateTime
+        protected fotosEntrega: List<String>
         private asignacionGuardada: Asignacion {transient}
 
         public getEstado(): EstadoDonacionBase
@@ -328,15 +332,23 @@ package donacion {
         public cambioLaAsignacion(): boolean
         public despacharA(proveedor: ProveedorLogistica, idSeguimiento: String): void
         public iniciarTraslado(justificacion: String): boolean
+        public registrarRuta(idRuta: UUID): void
         public registrarEntrega(fechaEntrega: LocalDateTime, justificacion: String): boolean
+        public registrarFotosDeEntrega(urls: List<String>): void
+        public fotoParaMostrar(): Optional<String>
+        public resumen(): String
+        public dividir(cantidades: Map<UUID, BigDecimal>): Donacion
         public registrarEntregaFallida(justificacion: String): boolean
-        public darDeBaja(): void
+        public darDeBaja(motivo: String): void
         public agregarBien(bien: Bien): void
         public reemplazarBien(idBien: UUID, nuevo: Bien): void
+        public corregirDatos(nuevos: List<Bien>, motivo: String): void
         public tieneBienesVencidosAl(fecha: LocalDate): boolean
+        public primerVencimientoPasadoAl(fecha: LocalDate): Optional<LocalDate>
         public exigirSinBienesVencidosAl(fecha: LocalDate): void
         public estaEnEstado(nombreEstado: String): boolean
-        public cantidadTotal(): int
+        public cantidadTotal(): BigDecimal
+        private olvidarAsignacionYEnvio(): void
         +marcarAsignacionGuardada(): void «@PostLoad, @PostPersist, @PostUpdate»
     }
 
@@ -352,6 +364,15 @@ package donacion {
         ..
         A ASIGNACION_REALIZADA solo se llega con
         asignarA (el cambio manual la rechaza).
+        ..
+        Al volver a EN_DEPOSITO (desde una entrega
+        fallida) olvida entidad, fecha de asignación,
+        proveedor, seguimiento y ruta: se replanifica
+        desde cero. Pedir EN_DEPOSITO a mano cuando
+        ya está en depósito no cambia nada.
+        ..
+        dividir (Entrega 6) separa parte de los bienes
+        en una donación nueva, solo en depósito.
     end note
 
     NotaDonacion .. Donacion
@@ -446,7 +467,7 @@ package donacion {
             protected subcategoria: Subcategoria
             protected descripcion: String
             protected foto: String
-            protected cantidad: int
+            protected cantidad: BigDecimal
             protected unidad: String
 
             {abstract} public tipo(): TipoBien
@@ -497,12 +518,18 @@ package donacion {
         class DonacionEntregada <<evento>> {
             idDonacion, idDonante, idEntidad: UUID
             subcategoria: Subcategoria
-            cantidad: int
+            cantidad: BigDecimal
             fechaEntrega: LocalDateTime
         }
 
         class DonacionDadaDeBaja <<evento>> {
             idDonacion: UUID
+            motivo: String
+        }
+
+        class DonacionCorregida <<evento>> {
+            idDonacion: UUID
+            idDonante: UUID
         }
 
         class DonacionesRegistradas <<evento>> {
@@ -554,7 +581,7 @@ package entidad {
         public agregarCampania(campania: Campania): void
         public contactoParaNotificar(): Optional<MedioDeContacto>
         public contarNecesidadesCompatiblesCon(subcategoria: Subcategoria, fecha: LocalDate): int
-        public recibirDonacion(donacion: Donacion, fecha: LocalDate): int
+        public recibirDonacion(donacion: Donacion, fecha: LocalDate): BigDecimal
     }
 
     class Direccion <<embeddable>> {
@@ -596,14 +623,15 @@ package entidad {
             protected descripcion: String
             protected subcategoria: Subcategoria
             protected fechaRegistro: LocalDate
-            protected cantidadObjetivo: int
-            protected cantidadRecibida: int
+            protected cantidadObjetivo: BigDecimal
+            protected cantidadRecibida: BigDecimal
+            protected unidad: String
 
             {abstract} public tipo(): TipoNecesidad
             public actualizarDatos(nombre, descripcion, cantidadObjetivo, subcategoria): void
-            public recibir(cantidad: int, fecha: LocalDate): void
-            public faltanteAl(fecha: LocalDate): int
-            public cantidadRecibidaAl(fecha: LocalDate): int
+            public recibir(cantidad: BigDecimal, fecha: LocalDate): void
+            public faltanteAl(fecha: LocalDate): BigDecimal
+            public cantidadRecibidaAl(fecha: LocalDate): BigDecimal
             public estaSatisfechaAl(fecha: LocalDate): boolean
             public esCompatibleCon(buscada: Subcategoria): boolean
         }
@@ -617,8 +645,8 @@ package entidad {
 
             public periodoVencido(referencia: LocalDate): boolean
             public actualizarPeriodo(hoy: LocalDate): void
-            public recibir(cantidad: int, fecha: LocalDate): void
-            public cantidadRecibidaAl(fecha: LocalDate): int
+            public recibir(cantidad: BigDecimal, fecha: LocalDate): void
+            public cantidadRecibidaAl(fecha: LocalDate): BigDecimal
         }
 
         enum TipoNecesidad <<enum>> {
@@ -780,6 +808,7 @@ Donacion ..> DonacionCambioDeEstado : <<registra>>
 Donacion ..> DonacionAsignada : <<registra>>
 Donacion ..> DonacionEntregada : <<registra>>
 Donacion ..> DonacionDadaDeBaja : <<registra>>
+Donacion ..> DonacionCorregida : <<registra>>
 CargaDonacion --> "0..*" Bien
 CargaDonacion ..> Donacion : <<crea>>
 CambioEstado ..> EstadosDonacion

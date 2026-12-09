@@ -1,5 +1,8 @@
 package ar.utn.donatrack.donaciones.integracion;
 
+import ar.utn.donatrack.donaciones.seguridad.SeguridadDePrueba;
+import org.springframework.context.annotation.Import;
+
 import ar.utn.donatrack.donaciones.models.donacion.CambioEstado;
 import ar.utn.donatrack.donaciones.clientes.BrokerLogisticaClient;
 import ar.utn.donatrack.donaciones.clientes.IncentivosClient;
@@ -23,6 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionOperations;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -46,6 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:flujo_donacion;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
 @AutoConfigureMockMvc
+@Import(SeguridadDePrueba.class)
 @DisplayName("Integración: flujo de una donación por la API y contra la base")
 class FlujoDeDonacionIntegracionTest {
 
@@ -100,10 +106,14 @@ class FlujoDeDonacionIntegracionTest {
     }
 
     private UUID registrarDonacion(UUID idDonante) throws Exception {
+        return registrarDonacion(idDonante, "5");
+    }
+
+    private UUID registrarDonacion(UUID idDonante, String kilos) throws Exception {
         String cuerpo = """
                 {"idDonante":"%s","descripcion":"Colecta",
-                 "bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg"}]}
-                """.formatted(idDonante);
+                 "bienes":[{"subcategoria":"Arroz","cantidad":%s,"unidad":"kg","fechaVencimiento":"2099-12-31"}]}
+                """.formatted(idDonante, kilos);
         return UUID.fromString(enviar(post("/donaciones").contentType(MediaType.APPLICATION_JSON).content(cuerpo))
                 .get(0).get("id").asText());
     }
@@ -134,7 +144,7 @@ class FlujoDeDonacionIntegracionTest {
         // Spring Data publica los eventos al guardar la donación; los oyentes en
         // la transacción limpian la bandeja y los de después del commit avisan.
         UUID idDonacion = registrarDonacion(crearDonante());
-        verify(incentivosClient).notificarDonacionRegistrada(any(), eq("ana@mail.com"), eq("EMAIL"), eq(1), any(), any());
+        verify(incentivosClient).notificarDonacionRegistrada(any(), any(), eq("ana@mail.com"), eq("EMAIL"), eq(1), any(), any());
         UUID idEntidad = crearEntidad();
         matchmaking.ejecutarMatchmakingNocturno();
         assertThat(candidatos.obtenerTodos()).extracting(RankingPrecalculado::getIdDonacion).contains(idDonacion);
@@ -154,7 +164,22 @@ class FlujoDeDonacionIntegracionTest {
                             .content("{\"estado\":\"" + estado + "\"}"))
                     .andExpect(status().isNoContent());
         }
-        verify(incentivosClient).notificarDonacionExitosa(any(), eq("ana@mail.com"), eq("EMAIL"), any());
+        verify(incentivosClient).notificarDonacionExitosa(any(), any(), eq("ana@mail.com"), eq("EMAIL"), any());
+    }
+
+    @Test
+    @DisplayName("Entrega 7: 4,5 kg se guardan en la base y vuelven como 4.5, sin ceros de más")
+    void kilosConDecimales() throws Exception {
+        UUID idDonacion = registrarDonacion(crearDonante(), "4.5");
+
+        BigDecimal guardada = transaccion.execute(estado -> donaciones.buscarPorId(idDonacion).orElseThrow().cantidadTotal());
+        assertThat(guardada).isEqualByComparingTo("4.5");
+        String respuesta = mvc.perform(get("/donaciones/{id}", idDonacion))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(respuesta).get("bienes").get(0).get("cantidad").decimalValue())
+                .isEqualByComparingTo("4.5");
+        assertThat(respuesta).contains("\"cantidad\":4.5");
     }
 
     @Test

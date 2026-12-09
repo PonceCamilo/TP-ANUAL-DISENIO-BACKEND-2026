@@ -4,6 +4,7 @@ import ar.utn.donatrack.logisticaexterna.models.CambioEstadoEnvio;
 import ar.utn.donatrack.logisticaexterna.models.Envio;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 public record EnvioResponse(
@@ -16,7 +17,11 @@ public record EnvioResponse(
         String motivoFallo,
         String trackingUrl,
         LocalDate fechaEstimadaEntrega,
-        List<CambioEstadoEnvio> historial) {
+        List<CambioEstadoEnvio> historial,
+        Double latitud,
+        Double longitud,
+        LocalDateTime ubicacionActualizadaEn,
+        List<String> fotos) {
 
     public static EnvioResponse desde(Envio envio, String trackingUrl) {
         return new EnvioResponse(
@@ -29,6 +34,10 @@ public record EnvioResponse(
                 envio.getMotivoFallo(),
                 trackingUrl,
                 envio.getFechaEstimadaEntrega(),
-                List.copyOf(envio.getHistorial()));
+                List.copyOf(envio.getHistorial()),
+                envio.getLatitud(),
+                envio.getLongitud(),
+                envio.getUbicacionActualizadaEn(),
+                List.copyOf(envio.getFotos()));
     }
 }

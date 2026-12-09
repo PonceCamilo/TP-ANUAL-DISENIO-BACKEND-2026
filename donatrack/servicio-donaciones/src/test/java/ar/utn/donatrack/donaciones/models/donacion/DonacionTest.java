@@ -3,11 +3,13 @@ package ar.utn.donatrack.donaciones.models.donacion;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionReservadaException;
 import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoModificableException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesVencidosException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienNoEncontradoException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienIncompatibleConDonacionException;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionDeEstadoIlegalException;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.FaltaJustificacionException;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
+import ar.utn.donatrack.donaciones.models.donacion.bien.BienConEstado;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienGenerico;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienPerecible;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.UUID;
 
@@ -53,12 +56,12 @@ class DonacionTest {
 
         private Bien generico(String subcategoria) {
             return BienGenerico.builder().subcategoria(new Subcategoria(subcategoria))
-                    .descripcion("bien").cantidad(1).unidad("kg").build();
+                    .descripcion("bien").cantidad(BigDecimal.valueOf(1)).unidad("kg").build();
         }
 
         private Bien perecedero(String subcategoria, LocalDate vence) {
             return BienPerecible.builder().subcategoria(new Subcategoria(subcategoria))
-                    .descripcion("bien").cantidad(1).unidad("kg").fechaVencimiento(vence).build();
+                    .descripcion("bien").cantidad(BigDecimal.valueOf(1)).unidad("kg").fechaVencimiento(vence).build();
         }
 
         @Test
@@ -129,6 +132,131 @@ class DonacionTest {
     }
 
     @Nested
+    @DisplayName("Entrega 7 - corregirDatos(): corregir lo que se cargó mal, con la donación en el depósito")
+    class CorregirDatos {
+
+        private Bien campera() {
+            return BienConEstado.builder().subcategoria(new Subcategoria("Abrigo"))
+                    .descripcion("Campera").cantidad(BigDecimal.valueOf(3)).unidad("unidades").esNuevo(false).build();
+        }
+
+        private Bien agua(String cantidad, LocalDate vence) {
+            return BienPerecible.builder().subcategoria(new Subcategoria("Agua"))
+                    .descripcion("Agua mineral").cantidad(new BigDecimal(cantidad)).unidad("litros")
+                    .fechaVencimiento(vence).build();
+        }
+
+        @BeforeEach
+        void deAbrigo() {
+            donacion.setSubcategoria(new Subcategoria("Abrigo"));
+            donacion.agregarBien(campera());
+        }
+
+        @Test
+        @DisplayName("Cambia la subcategoría y los bienes, y el historial dice cómo estaba y por qué")
+        void cambiaDeSubcategoria() {
+            Bien corregido = agua("6", LocalDate.of(2027, 5, 1));
+
+            donacion.corregirDatos(java.util.List.of(corregido), "Eran botellas de agua");
+
+            assertThat(donacion.getSubcategoria()).isEqualTo(new Subcategoria("Agua"));
+            assertThat(donacion.getBienes()).containsExactly(corregido);
+            assertThat(donacion.getEstado().nombre()).isEqualTo("EN_DEPOSITO");
+            CambioEstado ultimo = donacion.getHistorialEstados().getLast();
+            assertThat(ultimo.getNombreTransicion()).isEqualTo("Corrección de datos");
+            assertThat(ultimo.getEstadoPrevio().nombre()).isEqualTo("EN_DEPOSITO");
+            assertThat(ultimo.getEstado().nombre()).isEqualTo("EN_DEPOSITO");
+            assertThat(ultimo.getJustificacion())
+                    .isEqualTo("Abrigo → Agua. Antes: 3 unidades de Campera. Motivo: Eran botellas de agua");
+        }
+
+        @Test
+        @DisplayName("Sin cambio de subcategoría (nuevo en vez de usado), el historial no lo menciona")
+        void mismaSubcategoria() {
+            Bien nueva = BienConEstado.builder().subcategoria(new Subcategoria("abrigo"))
+                    .descripcion("Campera").cantidad(BigDecimal.valueOf(3)).unidad("unidades").esNuevo(true).build();
+
+            donacion.corregirDatos(java.util.List.of(nueva), "Estaban sin uso");
+
+            assertThat(donacion.getHistorialEstados().getLast().getJustificacion())
+                    .isEqualTo("Antes: 3 unidades de Campera. Motivo: Estaban sin uso");
+        }
+
+        @Test
+        @DisplayName("Deja el evento para descartar las candidatas calculadas con los datos viejos")
+        void evento() {
+            donacion.corregirDatos(java.util.List.of(agua("6", LocalDate.of(2027, 5, 1))), "Eran botellas de agua");
+
+            assertThat(donacion.eventosPendientes())
+                    .contains(new ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCorregida(
+                            donacion.getId(), donacion.getIdDonante()));
+        }
+
+        @Test
+        @DisplayName("El motivo es obligatorio")
+        void sinMotivo() {
+            assertThatThrownBy(() -> donacion.corregirDatos(java.util.List.of(agua("6", LocalDate.of(2027, 5, 1))), " "))
+                    .isInstanceOf(FaltaJustificacionException.class);
+            assertThat(donacion.getBienes()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Los bienes corregidos tienen que formar una sola donación (mismo vencimiento)")
+        void mezclados() {
+            java.util.List<Bien> mezclados = java.util.List.of(
+                    agua("6", LocalDate.of(2027, 5, 1)), agua("2", LocalDate.of(2027, 8, 1)));
+
+            assertThatThrownBy(() -> donacion.corregirDatos(mezclados, "Eran botellas de agua"))
+                    .isInstanceOf(ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.CorreccionInvalidaException.class)
+                    .hasMessageContaining("repartí la donación");
+            assertThat(donacion.getSubcategoria()).isEqualTo(new Subcategoria("Abrigo"));
+        }
+
+        @Test
+        @DisplayName("Fuera del depósito no se corrige")
+        void fueraDelDeposito() {
+            donacion.asignarA(EntidadBeneficiaria.builder().id(UUID.randomUUID()).razonSocial("Comedor").build());
+
+            assertThatThrownBy(() -> donacion.corregirDatos(java.util.List.of(agua("6", LocalDate.of(2027, 5, 1))),
+                    "Eran botellas de agua"))
+                    .isInstanceOf(DonacionNoModificableException.class);
+        }
+    }
+
+    @Nested
+    @DisplayName("Entrega 7 - darDeBaja(): con motivo")
+    class Baja {
+
+        @Test
+        @DisplayName("Guarda el motivo y lo pasa en el evento")
+        void conMotivo() {
+            donacion.darDeBaja("  Llegó rota  ");
+
+            assertThat(donacion.estaDadaDeBaja()).isTrue();
+            assertThat(donacion.getMotivoBaja()).isEqualTo("Llegó rota");
+            assertThat(donacion.eventosPendientes()).contains(
+                    new ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionDadaDeBaja(donacion.getId(), "Llegó rota"));
+        }
+
+        @Test
+        @DisplayName("Sin motivo no se da de baja")
+        void sinMotivo() {
+            assertThatThrownBy(() -> donacion.darDeBaja(null)).isInstanceOf(FaltaJustificacionException.class);
+            assertThatThrownBy(() -> donacion.darDeBaja("")).isInstanceOf(FaltaJustificacionException.class);
+            assertThat(donacion.estaDadaDeBaja()).isFalse();
+        }
+
+        @Test
+        @DisplayName("Dar de baja dos veces conserva el primer motivo")
+        void dosVeces() {
+            donacion.darDeBaja("Llegó rota");
+            donacion.darDeBaja("Otro motivo");
+
+            assertThat(donacion.getMotivoBaja()).isEqualTo("Llegó rota");
+        }
+    }
+
+    @Nested
     @DisplayName("tieneBienesVencidosAl(): perecederos vencidos")
     class BienesVencidos {
 
@@ -136,7 +264,7 @@ class DonacionTest {
         @DisplayName("Detecta un perecedero vencido antes de la fecha; vencer ese mismo día no cuenta")
         void detectaVencidos() {
             donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
-                    .descripcion("arroz").cantidad(1).unidad("kg").fechaVencimiento(LocalDate.of(2026, 5, 10)).build());
+                    .descripcion("arroz").cantidad(BigDecimal.valueOf(1)).unidad("kg").fechaVencimiento(LocalDate.of(2026, 5, 10)).build());
 
             assertThat(donacion.tieneBienesVencidosAl(LocalDate.of(2026, 5, 11))).isTrue();
             assertThat(donacion.tieneBienesVencidosAl(LocalDate.of(2026, 5, 10))).isFalse();
@@ -146,7 +274,7 @@ class DonacionTest {
         @DisplayName("Los bienes que no vencen nunca cuentan como vencidos")
         void noPerecederos() {
             donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("arroz"))
-                    .descripcion("arroz").cantidad(1).unidad("kg").build());
+                    .descripcion("arroz").cantidad(BigDecimal.valueOf(1)).unidad("kg").build());
 
             assertThat(donacion.tieneBienesVencidosAl(LocalDate.of(2099, 1, 1))).isFalse();
         }
@@ -155,6 +283,13 @@ class DonacionTest {
     @Nested
     @DisplayName("cambiarEstadoManualmente(): lo que puede hacer la persona administradora")
     class CambioManual {
+
+        /** Entrega 7: para pasar a VENCIDA hace falta algún bien que ya haya pasado su fecha. */
+        private void conAlimentoVencidoHace(int dias) {
+            donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("arroz").cantidad(BigDecimal.ONE).unidad("kg")
+                    .fechaVencimiento(FechaHoraArgentina.hoy().minusDays(dias)).build());
+        }
 
         @Test
         @DisplayName("No puede pasar a ASIGNACION_REALIZADA: eso se hace asignando")
@@ -167,8 +302,9 @@ class DonacionTest {
         }
 
         @Test
-        @DisplayName("Sí puede marcarla VENCIDA, como pide el enunciado")
+        @DisplayName("Sí puede marcarla VENCIDA, como pide el enunciado, si algún bien ya venció")
         void marcaVencida() {
+            conAlimentoVencidoHace(2);
             donacion.cambiarEstadoManualmente("VENCIDA", "Se pasó la fecha");
 
             assertThat(donacion.estaEnEstado("VENCIDA")).isTrue();
@@ -177,12 +313,144 @@ class DonacionTest {
         @Test
         @DisplayName("El nombre de la transición manual se deriva del origen y el destino")
         void nombreDerivado() {
+            conAlimentoVencidoHace(2);
             donacion.cambiarEstadoManualmente("VENCIDA", "Se pasó la fecha");
 
             CambioEstado registro = donacion.getHistorialEstados().getLast();
             assertThat(registro.getNombreTransicion()).isEqualTo("Cambio manual de EN_DEPOSITO a VENCIDA");
             assertThat(registro.getEstadoPrevio().nombre()).isEqualTo("EN_DEPOSITO");
             assertThat(registro.getJustificacion()).isEqualTo("Se pasó la fecha");
+        }
+
+        @Test
+        @DisplayName("Pedir EN_DEPOSITO para una que ya está en depósito no cambia nada ni falla")
+        void yaEnDeposito() {
+            // Al devolver una entrega, el aviso de logística puede llegar antes que el
+            // cambio que hace el front: el segundo no tiene que ser un error.
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+            assertThat(donacion.getHistorialEstados()).isEmpty();
+            assertThat(donacion.eventosPendientes()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Repetir otro estado sigue siendo una transición ilegal")
+        void otroEstadoRepetido() {
+            conAlimentoVencidoHace(2);
+            donacion.cambiarEstadoManualmente("VENCIDA", "Se pasó la fecha");
+
+            assertThatThrownBy(() -> donacion.cambiarEstadoManualmente("VENCIDA", "otra vez"))
+                    .isInstanceOf(TransicionDeEstadoIlegalException.class);
+            assertThat(donacion.getHistorialEstados()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: una campera no se puede marcar VENCIDA")
+        void sinPerecederosNoVence() {
+            donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("campera").cantidad(BigDecimal.ONE).unidad("unidades").build());
+
+            assertThatThrownBy(() -> donacion.cambiarEstadoManualmente("VENCIDA", "Está rota"))
+                    .isInstanceOf(DonacionSinBienesVencidosException.class)
+                    .hasMessageContaining("no tiene bienes vencidos");
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+            assertThat(donacion.getHistorialEstados()).isEmpty();
+            assertThat(donacion.eventosPendientes()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("Entrega 7: un alimento que vence en unos meses tampoco, ni uno que vence hoy")
+        void alimentoQueNoVencio() {
+            donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("fideos").cantidad(BigDecimal.ONE).unidad("kg")
+                    .fechaVencimiento(FechaHoraArgentina.hoy().plusMonths(3)).build());
+            donacion.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("arroz"))
+                    .descripcion("arroz").cantidad(BigDecimal.ONE).unidad("kg")
+                    .fechaVencimiento(FechaHoraArgentina.hoy()).build());
+
+            assertThatThrownBy(() -> donacion.cambiarEstadoManualmente("VENCIDA", null))
+                    .isInstanceOf(DonacionSinBienesVencidosException.class);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: sin motivo, el historial dice cuándo venció (el bien que venció primero)")
+        void motivoAutomatico() {
+            conAlimentoVencidoHace(2);
+            conAlimentoVencidoHace(5);
+            String fecha = FechaHoraArgentina.hoy().minusDays(5)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
+
+            donacion.cambiarEstadoManualmente("VENCIDA", " ");
+
+            assertThat(donacion.getHistorialEstados().getLast().getJustificacion()).isEqualTo("Venció el " + fecha);
+            assertThat(donacion.primerVencimientoPasadoAl(FechaHoraArgentina.hoy()))
+                    .contains(FechaHoraArgentina.hoy().minusDays(5));
+        }
+    }
+
+    @Nested
+    @DisplayName("Vuelta al depósito: olvida la asignación y el envío anterior")
+    class VueltaAlDeposito {
+
+        private final UUID idEntidad = UUID.randomUUID();
+        private final UUID idRuta = UUID.randomUUID();
+
+        /** Asignada, despachada, en ruta y con la entrega fallida. */
+        @BeforeEach
+        void hastaEntregaFallida() {
+            donacion.asignarA(EntidadBeneficiaria.builder().id(idEntidad).razonSocial("Comedor Los Pibes").build());
+            donacion.despacharA(ProveedorLogistica.EXTERNA, "EXT-7838BF20");
+            donacion.registrarRuta(idRuta);
+            donacion.iniciarTraslado("ruta 1");
+            donacion.registrarEntregaFallida("nadie en el domicilio");
+        }
+
+        @Test
+        @DisplayName("Al volver al depósito deja de estar asignada y sin proveedor, seguimiento ni ruta")
+        void olvidaTodo() {
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+            assertThat(donacion.getIdEntidadBeneficiaria()).isNull();
+            assertThat(donacion.getFechaAsignacion()).isNull();
+            assertThat(donacion.asignacion()).isEqualTo(Asignacion.NINGUNA);
+            assertThat(donacion.getProveedorLogistica()).isNull();
+            assertThat(donacion.getIdSeguimientoLogistica()).isNull();
+            assertThat(donacion.getIdRutaLogistica()).isNull();
+        }
+
+        @Test
+        @DisplayName("El historial conserva a qué entidad se había asignado")
+        void historialConservaLaEntidad() {
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+
+            assertThat(donacion.getHistorialEstados())
+                    .anySatisfy(cambio -> assertThat(cambio.getJustificacion()).contains("Comedor Los Pibes"));
+            assertThat(donacion.getHistorialEstados().getLast().getNombreTransicion())
+                    .isEqualTo("Cambio manual de ENTREGA_FALLIDA a EN_DEPOSITO");
+        }
+
+        @Test
+        @DisplayName("Se puede asignar de nuevo, a otra entidad")
+        void reasignable() {
+            donacion.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+            UUID otra = UUID.randomUUID();
+
+            donacion.asignarA(EntidadBeneficiaria.builder().id(otra).razonSocial("Hogar Santa Ana").build());
+
+            assertThat(donacion.getIdEntidadBeneficiaria()).isEqualTo(otra);
+            assertThat(donacion.estaEnEstado("ASIGNACION_REALIZADA")).isTrue();
+        }
+
+        @Test
+        @DisplayName("Un reintento directo (ENTREGA_FALLIDA a EN_TRASLADO) conserva la entidad y la ruta")
+        void reintentoConservaTodo() {
+            donacion.iniciarTraslado("ruta 2");
+
+            assertThat(donacion.getIdEntidadBeneficiaria()).isEqualTo(idEntidad);
+            assertThat(donacion.getIdRutaLogistica()).isEqualTo(idRuta);
+            assertThat(donacion.getProveedorLogistica()).isEqualTo(ProveedorLogistica.EXTERNA);
         }
     }
 

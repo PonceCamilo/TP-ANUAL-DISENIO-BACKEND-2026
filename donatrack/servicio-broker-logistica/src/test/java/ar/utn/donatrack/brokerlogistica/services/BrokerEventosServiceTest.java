@@ -16,6 +16,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -75,8 +76,12 @@ class BrokerEventosServiceTest {
         private final LocalDateTime cuando = LocalDateTime.of(2026, 10, 6, 15, 30);
 
         private EventoExternoDTO evento(String status, String vehiculo, String motivo) {
+            return evento(status, vehiculo, motivo, null);
+        }
+
+        private EventoExternoDTO evento(String status, String vehiculo, String motivo, List<String> fotos) {
             return new EventoExternoDTO("EXT-1", idDonacion.toString(), status, vehiculo, motivo,
-                    "http://externo/envios/EXT-1", cuando);
+                    "http://externo/envios/EXT-1", cuando, fotos);
         }
 
         @Test
@@ -95,8 +100,8 @@ class BrokerEventosServiceTest {
         @Test
         @DisplayName("ENTREGADO se traduce a entrega exitosa con patente, fecha e id de camión estable")
         void entregado() {
-            servicio.procesarEventoExterno(evento("ENTREGADO", "AB123CD", null));
-            servicio.procesarEventoExterno(evento("ENTREGADO", "AB123CD", null));
+            servicio.procesarEventoExterno(evento("ENTREGADO", "AB123CD", null, List.of("https://fotos.example/a.jpg")));
+            servicio.procesarEventoExterno(evento("ENTREGADO", "AB123CD", null, List.of("https://fotos.example/a.jpg")));
 
             ArgumentCaptor<Object> body = ArgumentCaptor.forClass(Object.class);
             verify(donacionesClient, org.mockito.Mockito.times(2)).reenviar(eq(DonacionesClient.ENTREGA_EXITOSA), body.capture());
@@ -105,6 +110,7 @@ class BrokerEventosServiceTest {
             assertThat(primero.idDonacion()).isEqualTo(idDonacion);
             assertThat(primero.patenteCamion()).isEqualTo("AB123CD");
             assertThat(primero.fechaHoraEntrega()).isEqualTo(cuando);
+            assertThat(primero.fotos()).containsExactly("https://fotos.example/a.jpg");
             assertThat(primero.idCamion()).isNotNull().isEqualTo(segundo.idCamion());
         }
 
@@ -131,7 +137,7 @@ class BrokerEventosServiceTest {
         @Test
         @DisplayName("Un shipmentRef que no es un id de donación lanza EventoInvalidoException")
         void shipmentRefInvalido() {
-            EventoExternoDTO evento = new EventoExternoDTO("EXT-1", "no-es-uuid", "ENTREGADO", "AB123CD", null, null, cuando);
+            EventoExternoDTO evento = new EventoExternoDTO("EXT-1", "no-es-uuid", "ENTREGADO", "AB123CD", null, null, cuando, null);
 
             assertThatThrownBy(() -> servicio.procesarEventoExterno(evento))
                     .isInstanceOf(EventoInvalidoException.class);
