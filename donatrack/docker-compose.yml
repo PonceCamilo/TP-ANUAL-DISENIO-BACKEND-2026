@@ -205,7 +205,9 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/incentivos_db
       SPRING_DATASOURCE_USERNAME: donatrack
       SPRING_DATASOURCE_PASSWORD: donatrack
-      NOTIFICACIONES_TRANSPORTE: amqp
+      NOTIFICACIONES_TRANSPORTE: grpc
+      NOTIFICACIONES_GRPC_HOST: servicio-notificaciones
+      NOTIFICACIONES_GRPC_PUERTO: 9094
       SERVICIOS_AUTENTICACION_JWK_SET_URI: http://servicio-autenticacion:8088/api/autenticacion/claves-publicas
       # Entrega 6: clave con la que Donaciones manda los avisos de donación.
       DONATRACK_SERVICIOS_KEY: ${DONATRACK_SERVICIOS_KEY:-clave-local-entre-servicios-de-donatrack}
