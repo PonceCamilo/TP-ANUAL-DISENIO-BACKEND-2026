@@ -152,7 +152,7 @@ services --> clientes : despacho al broker
 clientes --> incentivos : REST POST /api/incentivos/donantes/...\n(con nombre visible y clave entre servicios)
 clientes --> broker : REST POST /api/broker/envios
 transporte --> rabbit : AMQP (en Docker)
-transporte ..> notificaciones : REST POST /notificaciones\n(modo rest, fuera de Docker)
+transporte ..> notificaciones : REST POST /notificaciones\n(modo rest, fuera de Docker;\nclave X-DonaTrack-Servicio)
 rabbit --> notificaciones : consume
 
 note bottom of db
@@ -166,7 +166,9 @@ note bottom of db
 end note
 
 note bottom of seguridad
-    Sin token: health e info, Swagger y /publico/**.
+    Sin token: health e info, Swagger y /publico/**;
+    /actuator/prometheus solo si Actuator tiene
+    su propio puerto (8089, no publicado).
     Los avisos del broker (/logistica/eventos/**) van con
     la clave entre servicios; mientras no se configure
     (DONACIONES_CLAVE_EVENTOS) siguen abiertos.

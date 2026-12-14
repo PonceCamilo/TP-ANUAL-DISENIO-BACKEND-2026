@@ -48,6 +48,10 @@ skinparam package {
 ' (/publico/**): ConsultasPublicasService y PublicoMapper.
 ' Las clases del modelo y los DTOs aparecen solo como tipos (ver donaciones-modelo.puml).
 ' No se dibujan los controllers, los DTOs (salvo PaginaResponseDTO), las excepciones ni OpenApiConfig.
+' Tampoco los métodos y tipos anidados privados, ni equals/hashCode/toString. ~: visibilidad de paquete.
+' Los adaptadores de repositories implementan todos los métodos de su interfaz (interfaces.repositories);
+' en ellos solo se repiten los que tienen un comportamiento propio.
+' <<MeterBinder>>, <<OncePerRequestFilter>>, <<Callback de Flyway>>: tipo de Spring/Micrometer/Flyway que extiende o implementa.
 ' --> asociación (atributo), ..> dependencia, ..|> realización, --|> herencia, +-- clase anidada.
 ' «@Transactional»: la clase o el método corre en una transacción (readOnly: solo lectura).
 ' «@SchedulerLock»: la tarea toma un bloqueo en la base antes de correr (una instancia a la vez); las
@@ -125,12 +129,13 @@ package services {
 
         public registrar(dto: PersonaDonanteRequestDTO): PersonaDonanteResponseDTO
         public obtenerDonante(id: UUID): PersonaDonanteResponseDTO
-        public obtenerDonantes(estado: String, pagina: SolicitudPagina): PaginaResponseDTO<PersonaDonanteResponseDTO>
+        public obtenerDonantes(estado: String, email: String, pagina: SolicitudPagina): PaginaResponseDTO<PersonaDonanteResponseDTO>
         public cambiarEstado(id: UUID, dto: EstadoDonanteRequestDTO): void
         public modificarContacto(id: UUID, dto: MedioDeContactoRequestDTO): void
         public modificarRepresentante(id: UUID, dto: RepresentanteRequestDTO): void
         public actualizar(id: UUID, dto: PersonaDonanteUpdateRequestDTO): PersonaDonanteResponseDTO
         public eliminar(id: UUID): void
+        public registrarPorAdministracion(dto: PersonaDonanteRequestDTO): PersonaDonanteResponseDTO
     }
 
     class EntidadesBeneficiariasService <<@Transactional>> {
@@ -144,7 +149,7 @@ package services {
         private representantes: RepresentanteMapper
 
         public guardar(dto: EntidadBeneficiariaRequestDTO): EntidadBeneficiariaResponseDTO
-        public obtenerEntidades(pagina: SolicitudPagina): PaginaResponseDTO<EntidadBeneficiariaResponseDTO>
+        public obtenerEntidades(email: String, pagina: SolicitudPagina): PaginaResponseDTO<EntidadBeneficiariaResponseDTO>
         public obtenerPorId(id: UUID): EntidadBeneficiariaResponseDTO
         public actualizar(id: UUID, dtoNueva: EntidadBeneficiariaRequestDTO): void
         public eliminarEntidad(id: UUID): void
@@ -267,6 +272,8 @@ package services {
         private acceso: ControlDeAcceso
         private enTransaccionPropia: TransactionTemplate
         private cadaCuanto: Duration
+        private programador: ObjectProvider<TaskScheduler>
+        private refrescoHabilitado: boolean
 
         public cargarAlArrancar(): void «@EventListener(ApplicationReadyEvent)»
         public recargar(): void
@@ -279,11 +286,14 @@ package services {
         public unificar(id: Long, existente: String): UnificacionSubcategoriaResponseDTO «@Transactional»
         public borrar(id: Long): void «@Transactional»
         public categorias(): List<CategoriaPublicaDTO>
+        ~resolver(elecciones: List<Eleccion>): List<String>
     }
 
     class "CatalogoSubcategoriasService.Eleccion" as Eleccion <<record>> {
         subcategoria: String
         categoria: Categoria
+
+        ~conCategoria(): boolean
     }
 
     note as NotaCatalogo
@@ -304,6 +314,7 @@ package services {
         private donaciones: RepositorioDonaciones
         private entidades: RepositorioEntidadesBeneficiarias
         private mapper: PublicoMapper
+        {static} ~MESES_POR_DEFECTO: int = 1
 
         public entregadas(desde: LocalDate, hasta: LocalDate, pagina: SolicitudPagina): PaginaResponseDTO<DonacionEntregadaPublicaDTO>
         public entidades(pagina: SolicitudPagina): PaginaResponseDTO<EntidadPublicaDTO>
@@ -317,6 +328,8 @@ package services {
         meses), entidades con su ubicación y necesidades
         abiertas, y las subcategorías en uso. Sin datos
         de contacto ni de las personas donantes.
+        /publico/categorias (el catálogo con sus unidades)
+        lo arma CatalogoSubcategoriasService.categorias().
     end note
 
     abstract class AlgoritmoAsignacionBase <<abstracta>> {
@@ -342,6 +355,7 @@ package services {
         public nombre(): String
         protected prepararPuntaje(donacion: Donacion, entidades: List<EntidadBeneficiaria>): ToDoubleFunction<EntidadBeneficiaria>
         protected calcularPuntaje(donacion: Donacion, entidad: EntidadBeneficiaria): double
+        protected incluir(puntaje: double): boolean
     }
 
     note as NotaAlgoritmos
@@ -402,6 +416,9 @@ package services.logistica {
     class "ParticipantesDeDonaciones.Lote" as LoteParticipantes <<record>> {
         donantes: Map<UUID, PersonaDonante>
         entidades: Map<UUID, EntidadBeneficiaria>
+
+        public donanteDe(donacion: Donacion): PersonaDonante
+        public entidadDe(donacion: Donacion): EntidadBeneficiaria
     }
 
     note as NotaLogistica
@@ -466,8 +483,10 @@ package notificaciones {
         public donacionAsignada(donante: PersonaDonante, entidad: EntidadBeneficiaria): void
         public inicioDeRuta(donante: PersonaDonante, entidad: EntidadBeneficiaria, urlMapa: String): void
         public entregaExitosa(donante: PersonaDonante, entidad: EntidadBeneficiaria, comprobante: String): void
-        public entregaFallida(idDonacion: UUID, donante, entidad, motivo: String, replanificable: boolean): void
+        public entregaFallida(idDonacion: UUID, donante: PersonaDonante, entidad: EntidadBeneficiaria, motivo: String, replanificable: boolean): void
         public inactividad(donante: PersonaDonante): boolean
+        public donacionAsignada(donante: PersonaDonante, entidad: EntidadBeneficiaria, donacion: Donacion): void
+        public inicioDeRuta(donante: PersonaDonante, entidad: EntidadBeneficiaria, donacion: Donacion, idRuta: UUID, urlProveedor: String): void
     }
 
     class "Notificador.Destino" as Destino <<record>> {
@@ -498,13 +517,24 @@ package salida {
 
     class TrazaDeSalida {
         private tracer: Tracer
+        {static} private TRACEPARENT: Pattern
+        {field} {static} private CEROS: String = "0".repeat(16)
 
         public actual(): String
         public enviarDentroDe(traceparent: String, destino: String, envio: Envio): void
+        {static} public sinTrazas(): TrazaDeSalida
+    }
+
+    interface "TrazaDeSalida.Envio" as Envio {
+        public ejecutar(): void
     }
 
     class MetricasDeSalida <<MeterBinder>> {
         private resumen: LecturaPeriodica<List<ResumenDeSalida>>
+        {static} public MENSAJES: String = "donatrack.salida.mensajes"
+        {static} public ESPERA: String = "donatrack.salida.espera"
+        {field} {static} private PERIODO: Duration = Duration.ofSeconds(15)
+        {static} private DESTINOS: List<String>
 
         public bindTo(registro: MeterRegistry): void
     }
@@ -527,10 +557,17 @@ package salida {
         private enviado: LocalDateTime
         private ultimoError: String
         private traceparent: String
+        {static} private ESPERA_INICIAL_SEGUNDOS: long = 30
+        {static} private ESPERA_MAXIMA_SEGUNDOS: long = 3600
+        {static} private LARGO_ERROR: int = 1000
+        private nuevo: boolean
 
         {static} public nuevo(destino: String, payload: String, ahora: LocalDateTime, traceparent: String): MensajeSaliente
         public marcarEnviado(ahora: LocalDateTime): void
         public registrarFalla(error: String, ahora: LocalDateTime, maxIntentos: int): void
+        {static} public nuevo(destino: String, payload: String, ahora: LocalDateTime): MensajeSaliente
+        public isNew(): boolean
+        ~marcarPersistido(): void
     }
 
     enum EstadoMensaje <<enum>> {
@@ -600,6 +637,9 @@ package observabilidad {
 
     class MetricasDeDonaciones <<MeterBinder>> {
         private porEstado: LecturaPeriodica<Map<String, Long>>
+        {static} public NOMBRE: String = "donatrack.donaciones"
+        {field} {static} private PERIODO: Duration = Duration.ofSeconds(30)
+        {static} private ESTADOS: List<String>
 
         public bindTo(registro: MeterRegistry): void
     }
@@ -607,6 +647,13 @@ package observabilidad {
     class "LecturaPeriodica<T>" as LecturaPeriodica {
         private consulta: Supplier<T>
         private valor: T
+        {static} private PERIODOS_DE_VIGENCIA: int = 3
+        private periodoEnNanos: long
+        private ejecutor: Executor
+        private leidoEn: long
+        private pedidoEn: long
+        private pedido: boolean
+        private leyendo: boolean
 
         public valor(): Optional<T>
         private leer(): void
@@ -614,6 +661,7 @@ package observabilidad {
 
     class ObservacionesConfig {
         public sinRuido(): ObservationPredicate
+        {static} ~esRuido(nombre: String, contexto: Observation.Context): boolean
     }
 
     note as NotaObservabilidad
@@ -632,16 +680,24 @@ package limite {
     class LimiteDeSolicitudes {
         private configuracion: DonacionesProperties.Limite
         private cupos: Map<Politica, Cupos>
+        {static} public RECHAZADAS: String = "donatrack.limite.rechazadas"
+        private json: ObjectMapper
+        private metricas: MeterRegistry
 
         public porIp(): Filter
         public porCuenta(): Filter
+        {static} ~politicaDe(metodo: String, ruta: String): Politica
+        {static} ~segundos(cantidad: long): String
     }
 
     class Cupos {
         {static} ~MAXIMO_DE_CLIENTES: int = 10000
         private porMinuto: int
+        {static} private NANOS_POR_MINUTO: double = 60e9
+        private reloj: LongSupplier
 
         public segundosDeEspera(cliente: String): long
+        ~clientes(): int
     }
 
     enum Politica <<enum>> {
@@ -697,11 +753,14 @@ package seguridad {
         {static} public SERVICIO: String = "SERVICIO"
     }
 
-    class ClaveDeServicioFilter {
+    class ClaveDeServicioFilter <<OncePerRequestFilter>> {
         {static} public ENCABEZADO: String = "X-DonaTrack-Servicio"
         private clave: byte[]
+        {static} public RUTA: String = "/logistica/eventos/"
+        {static} ~LARGO_MINIMO: int = 32
 
-        protected doFilterInternal(pedido, respuesta, cadena): void
+        protected doFilterInternal(pedido: HttpServletRequest, respuesta: HttpServletResponse, cadena: FilterChain): void
+        protected shouldNotFilter(pedido: HttpServletRequest): boolean
     }
 
     note as NotaSeguridad
@@ -719,8 +778,16 @@ package seguridad {
 package integracion.autenticacion {
 
     class EnviadorAutenticacion {
+        {static} ~ENCABEZADO_CLAVE: String = "X-DonaTrack-Servicio"
+        private api: Api
+        private clave: String
+
         public destinos(): Set<String>
         public enviar(destino: String, payload: String): void
+    }
+
+    interface "EnviadorAutenticacion.Api" as AutenticacionApi {
+        public cuentasImportadas(clave: String, solicitud: String): void «@PostExchange /api/autenticacion/cuentas/importadas»
     }
 }
 
@@ -745,6 +812,17 @@ package clientes {
         donantes: List<DonanteImportado>
     }
 
+    class "IncentivosClient.SolicitudIncentivo" as SolicitudIncentivo <<record>> {
+        donanteId: UUID
+        destinatario: String
+        medio: String
+        cantidadBienes: int
+        categoriasDonadas: List<String>
+        fecha: LocalDateTime
+        entidadBeneficiaria: String
+        nombreVisible: String
+    }
+
     class NotificacionClient {
         private salida: BandejaDeSalida
 
@@ -754,8 +832,8 @@ package clientes {
     class IncentivosClient {
         private salida: BandejaDeSalida
 
-        public notificarDonacionRegistrada(donanteId, destinatario, medio, cantidadBienes, categoriasDonadas, fecha): void
-        public notificarDonacionExitosa(donacion: Donacion, destinatario: String, medio: String, fechaEntrega: LocalDateTime): void
+        public notificarDonacionRegistrada(donanteId: UUID, nombreVisible: String, destinatario: String, medio: String, cantidadBienes: int, categoriasDonadas: List<String>, fecha: LocalDateTime): void
+        public notificarDonacionExitosa(donacion: Donacion, nombreVisible: String, destinatario: String, medio: String, fechaEntrega: LocalDateTime): void
     }
 
     class BrokerLogisticaClient {
@@ -765,7 +843,7 @@ package clientes {
     }
 
     interface "BrokerLogisticaClient.Api" as BrokerApi {
-        public solicitarEnvio(pedido: SolicitudEnvio): ResultadoEnvio «@PostExchange /api/broker/envios»
+        public solicitarEnvio(solicitud: SolicitudEnvio): ResultadoEnvio «@PostExchange /api/broker/envios»
     }
 
     class SolicitudEnvio <<record>> {
@@ -829,17 +907,19 @@ package integracion.notificaciones {
 
         public destinos(): Set<String>
         public enviar(destino: String, payload: String): void
+        public registrarTransporteActivo(): void
     }
 
     class NotificacionTransportRest {
         private api: Api
+        private clave: String
 
         public enviar(solicitud: SolicitudNotificacionMensaje): void
         public nombre(): String
     }
 
     interface "NotificacionTransportRest.Api" as NotificacionesApi {
-        public enviar(solicitud: SolicitudNotificacionMensaje): void «@PostExchange /notificaciones»
+        public enviar(clave: String, solicitud: SolicitudNotificacionMensaje): void «@PostExchange /notificaciones»
     }
 
     class NotificacionTransportAmqp {
@@ -871,24 +951,28 @@ package integracion.incentivos {
 
     class EnviadorIncentivos {
         private envios: Map<String, Consumer<String>>
+        {static} ~ENCABEZADO_CLAVE: String = "X-DonaTrack-Servicio"
 
         public destinos(): Set<String>
         public enviar(destino: String, payload: String): void
     }
 
     interface "EnviadorIncentivos.Api" as IncentivosApi {
-        public donacionRegistrada(solicitud: String): void «@PostExchange /api/incentivos/donantes/donacion»
-        public donacionExitosa(solicitud: String): void «@PostExchange /api/incentivos/donantes/donacion-exitosa»
+        public donacionRegistrada(clave: String, solicitud: String): void «@PostExchange /api/incentivos/donantes/donacion»
+        public donacionExitosa(clave: String, solicitud: String): void «@PostExchange /api/incentivos/donantes/donacion-exitosa»
     }
 }
 
-package validations {
+package validations.donaciones {
 
     class DonacionesValidator {
         private repositorio: RepositorioDonaciones
 
         public validarYObtenerDonacion(id: UUID): Donacion
     }
+}
+
+package validations.entidades {
 
     class EntidadesBeneficiariasValidator {
         private repositorio: RepositorioEntidadesBeneficiarias
@@ -898,9 +982,13 @@ package validations {
         public validarYObtenerNecesidad(campania: Campania, necesidadId: UUID): Necesidad
         public validarFechasCampania(inicio: LocalDate, fin: LocalDate): void
     }
+}
+
+package validations.personas {
 
     class PersonasValidator {
         private repositorio: RepositorioPersonasDonantes
+        {field} {static} private EMAIL: Pattern = Pattern.compile("^[\\p{L}\\p{N}+_.-]+@(.+)$")
 
         public validarEmail(email: String): void
         public validarYObtenerPersona(id: UUID): PersonaDonante
@@ -948,6 +1036,8 @@ package mappers {
     class DireccionMapper {
         public toDireccion(dto: DireccionRequestDTO): Direccion
         public toDireccionDTO(direccion: Direccion): DireccionResponseDTO
+        public toLocalidad(dto: LocalidadRequestDTO): Localidad
+        public toLocalidadDTO(localidad: Localidad): LocalidadResponseDTO
     }
 
     class ContactoMapper {
@@ -995,6 +1085,7 @@ package importacion {
         {static} public creado(linea: int, email: String): ImportFilaCSV
         {static} public actualizado(linea: int, email: String): ImportFilaCSV
         {static} public error(linea: int, email: String, motivo: String): ImportFilaCSV
+        public esError(): boolean
     }
 
     enum EstadoImport <<enum>> {
@@ -1002,6 +1093,16 @@ package importacion {
         ACTUALIZADO
         ERROR
     }
+
+    note as NotaParser
+        Valida cada fila antes de procesarla: el email
+        con su forma, el documento con su tipo
+        (Documento.de) y que una jurídica traiga CUIT.
+        Una fila inválida se informa con su línea.
+    end note
+}
+
+package importacion.dto {
 
     class DonanteImportDto <<record>> {
         linea: int
@@ -1012,13 +1113,6 @@ package importacion {
         email: String
         telefono: String
     }
-
-    note as NotaParser
-        Valida cada fila antes de procesarla: el email
-        con su forma, el documento con su tipo
-        (Documento.de) y que una jurídica traiga CUIT.
-        Una fila inválida se informa con su línea.
-    end note
 }
 
 package util {
@@ -1034,20 +1128,28 @@ package util {
     }
 
     class SolicitudPagina <<record>> {
+        {static} public PRIMERA_PAGINA: int = 1
         {static} public TAMANIO_POR_DEFECTO: int = 20
         {static} public TAMANIO_MAXIMO: int = 100
         numero: int
         tamanio: int
 
-        {static} public de(numero: Integer, tamanio: Integer): SolicitudPagina
+        {static} public de(pagina: Integer, tamanio: Integer): SolicitudPagina
     }
 
     class FiltroDonaciones <<record>> {
         estado: String
         idDonante: UUID
-        subcategoria: String
+        subcategorias: List<String>
         idEntidad: UUID
         soloConBienesVencidos: boolean
+        desde: LocalDate
+        hasta: LocalDate
+        categorias: List<Categoria>
+
+        {static} public categorias(textos: List<String>): List<Categoria>
+        public conDonante(id: UUID): FiltroDonaciones
+        public conEntidad(id: UUID): FiltroDonaciones
     }
 
     class NormalizadorEmail {
@@ -1056,10 +1158,16 @@ package util {
     }
 
     class NormalizadorTexto {
+        {field} {static} private MARCAS_DIACRITICAS: Pattern = Pattern.compile("\\p{M}+")
+        {field} {static} private ESPACIOS: Pattern = Pattern.compile("\\s+")
+
         {static} public normalizar(texto: String): String
     }
 
     class Cantidades {
+        {static} public DECIMALES: int = 2
+        {field} {static} private ARGENTINA: Locale = Locale.forLanguageTag("es-AR")
+
         {static} public esEntera(cantidad: BigDecimal): boolean
         {static} public tieneDecimalesPermitidos(cantidad: BigDecimal): boolean
         {static} public normalizar(cantidad: BigDecimal): BigDecimal
@@ -1069,18 +1177,21 @@ package util {
     class FechaHoraArgentina {
         {static} public ZONA_ID: String = "America/Argentina/Buenos_Aires"
         {static} public ZONA: ZoneId
+        {static} private reloj: Clock
 
         {static} public ahora(): LocalDateTime
         {static} public hoy(): LocalDate
         {static} public reloj(): Clock
-        {static} public usarReloj(reloj: Clock): void
+        {static} public usarReloj(nuevoReloj: Clock): void
         {static} public restablecerReloj(): void
     }
 
     note as NotaUtil
-        SolicitudPagina valida en su constructor page >= 0 y
-        1 <= size <= 100 (de(): sin valor, 0 y 20);
-        si no, PaginaInvalidaException → 400.
+        SolicitudPagina: en la API las páginas empiezan en 1;
+        de() las pasa al índice desde 0 de Spring Data (numero)
+        y PaginaResponseDTO.desde las vuelve a numerar desde 1.
+        de(): sin página, la 1; sin tamaño, 20; página < 1 o
+        tamaño fuera de 1..100 → PaginaInvalidaException (400).
         NormalizadorEmail: trim + NFC + minúsculas (Locale.ROOT).
         NormalizadorTexto: minúsculas, sin acentos y con los
         espacios colapsados (subcategorías y matching).
@@ -1261,6 +1372,8 @@ package repositories {
         }
 
         interface RankingPrecalculadoJpaRepository {
+            {static} public EN_DEPOSITO: String
+
             public vaciarPuestos(): void «@Modifying nativa»
             public vaciarRankings(): void «@Modifying nativa»
             public borrarPuestosFueraDelDeposito(): int «@Modifying nativa»
@@ -1333,6 +1446,9 @@ package "Spring Data JPA" as springdata {
 
     interface "JpaRepository<SubcategoriaDelCatalogo, Long>" as JpaCatalogo <<externa>> #BFDFF2 {
     }
+
+    interface "Persistable<UUID>" as Persistable <<externa>> #BFDFF2 {
+    }
 }
 
 package config {
@@ -1347,6 +1463,80 @@ package config {
         seguridad: Seguridad
         cuentas: Cuentas
         limite: Limite
+    }
+
+    class "DonacionesProperties.Inactividad" as PropInactividad <<record>> {
+        dias: int
+        cron: String
+        tamanioLote: int
+    }
+
+    class "DonacionesProperties.Procesos" as PropProcesos <<record>> {
+        cronReconciliacion: String
+        cronMatchmaking: String
+        cronDespacho: String
+        tamanioLote: int
+        bloqueoDistribuido: boolean
+    }
+
+    class "DonacionesProperties.Importacion" as PropImportacion <<record>> {
+        tamanioLote: int
+        maxErroresEnRespuesta: int
+    }
+
+    class "DonacionesProperties.Notificaciones" as PropNotificaciones <<record>> {
+        emailAdmin: String
+        urlFrontend: String
+    }
+
+    class "DonacionesProperties.Matchmaking" as PropMatchmaking <<record>> {
+        tamanioRanking: int
+    }
+
+    class "DonacionesProperties.Salida" as PropSalida <<record>> {
+        habilitada: boolean
+        intervaloMs: long
+        tamanioLote: int
+        maxIntentos: int
+        diasRetencion: int
+        cronLimpieza: String
+    }
+
+    class "DonacionesProperties.Seguridad" as PropSeguridad <<record>> {
+        clavesPublicasUrl: String
+        emisor: String
+        audiencia: String
+        claveEventos: String
+    }
+
+    class "DonacionesProperties.Cuentas" as PropCuentas <<record>> {
+        avisarImportados: boolean
+        url: String
+        clave: String
+        personasPorAviso: int
+    }
+
+    class "DonacionesProperties.Limite" as PropLimite <<record>> {
+        habilitado: boolean
+        ipPorMinuto: int
+        publicoPorMinuto: int
+        lecturaPorMinuto: int
+        escrituraPorMinuto: int
+        importacionPorMinuto: int
+    }
+
+    class SeguridadConfig {
+        {static} ~SIN_TOKEN: String
+        {static} ~SIN_PERMISO: String
+        {static} private ADMINISTRADOR: String = Roles.ADMINISTRADOR
+        {static} private DONANTE: String = Roles.DONANTE
+        {static} private ENTIDAD: String = Roles.ENTIDAD_BENEFICIARIA
+
+        public cadenaDeSeguridad(http: HttpSecurity, json: ObjectMapper, propiedades: DonacionesProperties, entorno: Environment, metricas: ObjectProvider<MeterRegistry>): SecurityFilterChain «@Bean»
+        public decodificadorDeTokens(propiedades: DonacionesProperties): JwtDecoder «@Bean»
+        {static} ~validadorDeTokens(emisor: String, audiencia: String): OAuth2TokenValidator<Jwt>
+        {static} public autoridadesDelToken(): JwtGrantedAuthoritiesConverter
+        {static} ~rolesDelToken(): JwtAuthenticationConverter
     }
 
     note as NotaPropiedades
@@ -1382,6 +1572,8 @@ package config {
     }
 
     class CompletarEsquemaDeBaseVieja <<Callback de Flyway>> {
+        {static} ~SCRIPT: String = "db/reparacion/completar-esquema-v1.sql"
+
         public supports(event: Event, context: Context): boolean
         public canHandleInTransaction(event: Event, context: Context): boolean
         public handle(event: Event, context: Context): void
@@ -1401,17 +1593,24 @@ package config {
 
     NotaBaseVieja .. CompletarEsquemaDeBaseVieja
 
-    class IdDeCorrelacion {
+    class IdDeCorrelacion <<OncePerRequestFilter>> {
         {static} public ENCABEZADO: String = "X-Correlation-Id"
         {static} public CLAVE_MDC: String = "correlationId"
+        {field} {static} private FORMA_VALIDA: Pattern = Pattern.compile("[A-Za-z0-9._-]{1,64}")
 
         {static} public propagador(): ClientHttpRequestInterceptor
+        protected doFilterInternal(pedido: HttpServletRequest, respuesta: HttpServletResponse, cadena: FilterChain): void
     }
 
     class RabbitMQConfig {
         {static} public EXCHANGE: String = "donatrack.notificaciones"
         {static} public ROUTING_KEY: String = "notificacion.enviar"
         {static} public QUEUE: String = "notificaciones.queue"
+
+        public notificacionesExchange(): TopicExchange
+        public notificacionesQueue(): Queue
+        public notificacionesBinding(notificacionesQueue: Queue, notificacionesExchange: TopicExchange): Binding
+        public jsonMessageConverter(): MessageConverter
     }
 }
 
@@ -1509,6 +1708,16 @@ Notificador +-- Destino
 NotaNotificador .. Notificador
 
 NotificacionClient --> BandejaDeSalida
+NotificacionClient ..> Destinos
+IncentivosClient ..> Destinos
+AutenticacionClient ..> Destinos
+MetricasDeSalida ..> Destinos
+EnviadorNotificaciones ..> Destinos
+EnviadorIncentivos ..> Destinos
+EnviadorAutenticacion ..> Destinos
+MensajeSaliente ..|> Persistable
+TrazaDeSalida +-- Envio
+IncentivosClient +-- SolicitudIncentivo
 IncentivosClient --> BandejaDeSalida
 AutenticacionClient --> BandejaDeSalida
 AutenticacionClient --> DonacionesProperties
@@ -1519,17 +1728,17 @@ PersonaDonanteService --> AutenticacionClient
 CsvImportService --> AutenticacionClient
 BandejaDeSalida --> MensajeSalienteJpaRepository
 BandejaDeSalida ..> MensajeSaliente : <<crea>>
-BandejaDeSalida ..> Destinos
 MensajeSaliente --> EstadoMensaje
 RelayProgramado --> RelayDeMensajes
 RelayDeMensajes --> MensajeSalienteJpaRepository
 RelayDeMensajes --> "1..*" EnviadorDeMensajes
 BandejaDeSalida --> TrazaDeSalida
 RelayDeMensajes --> TrazaDeSalida
-MetricasDeSalida --> MensajeSalienteJpaRepository
+MetricasDeSalida ..> MensajeSalienteJpaRepository
 MetricasDeSalida --> LecturaPeriodica
 MetricasDeSalida ..> ResumenDeSalida
 EnviadorAutenticacion ..|> EnviadorDeMensajes
+EnviadorAutenticacion +-- AutenticacionApi
 MetricasDeDonaciones --> LecturaPeriodica
 MetricasDeDonaciones ..> RepositorioDonaciones
 NotaObservabilidad .. LecturaPeriodica
@@ -1618,6 +1827,17 @@ CatalogoSubcategoriasRepository --> SubcategoriaCatalogoJpaRepository
 NotaRepositorios .. DonacionesRepository
 
 NotaPropiedades .. DonacionesProperties
+DonacionesProperties +-- PropInactividad
+DonacionesProperties +-- PropProcesos
+DonacionesProperties +-- PropImportacion
+DonacionesProperties +-- PropNotificaciones
+DonacionesProperties +-- PropMatchmaking
+DonacionesProperties +-- PropSalida
+DonacionesProperties +-- PropSeguridad
+DonacionesProperties +-- PropCuentas
+DonacionesProperties +-- PropLimite
+SeguridadConfig ..> DonacionesProperties
+SeguridadConfig ..> Roles
 ValidacionConfig ..> FechaHoraArgentina
 
 @enduml

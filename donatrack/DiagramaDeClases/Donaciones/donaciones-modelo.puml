@@ -41,7 +41,9 @@ skinparam package {
 
 ' Modelo de dominio de servicio-donaciones (paquete ar.utn.donatrack.donaciones.models), Entregas 5 a 7,
 ' con las categorías y el catálogo de subcategorías (V10).
-' No se dibujan getters/setters/builders generados por Lombok.
+' No se dibujan getters/setters/builders generados por Lombok, ni los métodos y tipos anidados
+' privados, ni equals/hashCode/toString. Sí se dibujan los getters escritos a mano y los métodos
+' que cada subclase redefine. ~: visibilidad de paquete.
 ' {transient}: atributo @Transient (no se persiste). <<embeddable>>: @Embeddable.
 ' <<valor>>: objeto de valor que no se persiste aparte (record o snapshot).
 ' {unique}: columna con UNIQUE en la base. {readOnly}: se lee de la base, no se escribe.
@@ -85,10 +87,12 @@ package estado {
         protected validarTransicion(estadoDestino: String, justificacion: String): void
         public nombre(): String
         public es(nombreEstado: String): boolean
+        {static} protected sinJustificacion(justificacion: String): boolean
     }
 
     class "CatalogoDeEstados<E>" as Catalogo {
         private porNombre: Map<String, Supplier<E>>
+        private deQue: String
 
         public desde(nombre: String): E
     }
@@ -129,8 +133,13 @@ package donante {
         public cambiarDireccion(direccion: Direccion): void
         public cambiarDocumento(documento: Documento): void
         {abstract} public tipoPersona(): TipoPersona
-        {abstract} public actualizarNombreImportado(nombre: String): void
+        {abstract} public actualizarNombreImportado(nombreORazonSocial: String): void
         private normalizarEmail(): void «@PrePersist, @PreUpdate»
+        public getTipoDocumento(): String
+        public getNumeroDocumento(): String
+        public getContactos(): List<MedioDeContacto>
+        {abstract} public nombreCompleto(): String
+        {abstract} public nombrePublico(): String
     }
 
     note as NotaEmailDonante
@@ -158,7 +167,11 @@ package donante {
         private fechaNacimiento: LocalDate
         private genero: Genero
 
-        public actualizarDatosPersonales(nombre, apellido, fechaNacimiento, genero): void
+        public actualizarDatosPersonales(nombre: String, apellido: String, fechaNacimiento: LocalDate, genero: Genero): void
+        public tipoPersona(): TipoPersona
+        public nombreCompleto(): String
+        public nombrePublico(): String
+        public actualizarNombreImportado(nombreCompleto: String): void
     }
 
     class PersonaJuridica {
@@ -168,7 +181,12 @@ package donante {
         private representantes: List<Representante>
 
         public agregarRepresentante(representante: Representante): void
-        public actualizarDatosDeOrganizacion(razonSocial, rubro, tipo): void
+        public actualizarDatosDeOrganizacion(razonSocial: String, rubro: String, tipo: TipoPersonaJuridica): void
+        public tipoPersona(): TipoPersona
+        public nombreCompleto(): String
+        public nombrePublico(): String
+        public actualizarNombreImportado(razonSocial: String): void
+        public getRepresentantes(): List<Representante>
     }
 
     class Representante {
@@ -197,8 +215,13 @@ package donante {
         CUIL
         PASAPORTE
         --
+        private forma: Pattern
+        private descripcion: String
+        --
+        {static} public desde(nombre: String): Optional<TipoDocumento>
         public normalizar(numero: String): String
         public esValido(numeroNormalizado: String): boolean
+        public descripcion(): String
     }
 
     note as NotaDocumento
@@ -254,6 +277,7 @@ package donante {
             {static} public ACTIVO: String
             {static} public INACTIVO: String
             {static} public BLOQUEADO: String
+            {static} private CATALOGO: CatalogoDeEstados<EstadoDonante>
 
             {static} public inicial(): EstadoDonante
             {static} public desde(nombre: String): EstadoDonante
@@ -324,10 +348,12 @@ package donacion {
         protected fechaEntrega: LocalDateTime
         protected fotosEntrega: List<String>
         private asignacionGuardada: Asignacion {transient}
+        {static} public CORRECCION_DE_DATOS: String = "Corrección de datos"
+        {field} {static} private DIA_MES_ANIO: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
         public getEstado(): EstadoDonacionBase
-        public cambiarEstado(estadoDestino, nombreTransicion, justificacion): void
-        public cambiarEstadoManualmente(estadoDestino, justificacion): void
+        public cambiarEstado(estadoDestino: String, nombreTransicion: String, justificacion: String): void
+        public cambiarEstadoManualmente(estadoDestino: String, justificacion: String): void
         public asignarA(entidad: EntidadBeneficiaria): void
         public asignacion(): Asignacion
         public cambioLaAsignacion(): boolean
@@ -352,6 +378,11 @@ package donacion {
         public cantidadTotal(): BigDecimal
         private olvidarAsignacionYEnvio(): void
         +marcarAsignacionGuardada(): void «@PostLoad, @PostPersist, @PostUpdate»
+        public asignacionGuardada(): Asignacion
+        public estaDadaDeBaja(): boolean
+        public reemplazarUnicoBien(nuevo: Bien): void
+        public getBienes(): List<Bien>
+        public getHistorialEstados(): List<CambioEstado>
     }
 
     note as NotaDonacion
@@ -383,13 +414,15 @@ package donacion {
         idEntidad: UUID
         fecha: LocalDate
         --
-        {static} NINGUNA: Asignacion
+        {field} {static} public NINGUNA: Asignacion = new Asignacion(null, null)
         public existe(): boolean
     }
 
     enum ProveedorLogistica <<enum>> {
         DONATRACK
         EXTERNA
+        --
+        {static} public desde(nombre: String): ProveedorLogistica
     }
 
     class CargaDonacion {
@@ -408,7 +441,7 @@ package donacion {
         private justificacion: String
         private fechaHora: LocalDateTime
 
-        {static} public de(estadoPrevio, estado, nombreTransicion, justificacion): CambioEstado
+        {static} public de(estadoPrevio: EstadoDonacionBase, estado: EstadoDonacionBase, nombreTransicion: String, justificacion: String): CambioEstado
         public getEstadoPrevio(): EstadoDonacionBase
         public getEstado(): EstadoDonacionBase
     }
@@ -441,7 +474,14 @@ package donacion {
         }
 
         class EstadosDonacion {
-            {static} public EN_DEPOSITO, ASIGNACION_REALIZADA, ...: String
+            {static} public EN_DEPOSITO: String = "EN_DEPOSITO"
+            {static} public ASIGNACION_REALIZADA: String = "ASIGNACION_REALIZADA"
+            {static} public LISTA_PARA_ENTREGAR: String = "LISTA_PARA_ENTREGAR"
+            {static} public EN_TRASLADO: String = "EN_TRASLADO"
+            {static} public ENTREGADA: String = "ENTREGADA"
+            {static} public ENTREGA_FALLIDA: String = "ENTREGA_FALLIDA"
+            {static} public VENCIDA: String = "VENCIDA"
+            {static} private CATALOGO: CatalogoDeEstados<EstadoDonacionBase>
 
             {static} public inicial(): EstadoDonacionBase
             {static} public desde(nombre: String): EstadoDonacionBase
@@ -478,17 +518,31 @@ package donacion {
             public claveDeSegmentacion(): ClaveDeSegmentacion
             public cambiarSubcategoria(nueva: Subcategoria): void
             {abstract} protected criterioDeSegmentacion(): Object
+            {abstract} public copiaCon(cantidad: BigDecimal): Bien
         }
 
         class BienGenerico {
+            public tipo(): TipoBien
+            protected criterioDeSegmentacion(): Object
+            public copiaCon(cantidad: BigDecimal): Bien
         }
 
         class BienConEstado {
             private esNuevo: boolean
+
+            public tipo(): TipoBien
+            public nuevo(): Optional<Boolean>
+            protected criterioDeSegmentacion(): Object
+            public copiaCon(cantidad: BigDecimal): Bien
         }
 
         class BienPerecible {
             private fechaVencimiento: LocalDate
+
+            public tipo(): TipoBien
+            public vencimiento(): Optional<LocalDate>
+            protected criterioDeSegmentacion(): Object
+            public copiaCon(cantidad: BigDecimal): Bien
         }
 
         enum TipoBien <<enum>> {
@@ -510,6 +564,8 @@ package donacion {
             idDonacion: UUID
             estadoPrevio: String
             estadoNuevo: String
+
+            public salioDelDeposito(): boolean
         }
 
         class DonacionAsignada <<evento>> {
@@ -519,7 +575,9 @@ package donacion {
         }
 
         class DonacionEntregada <<evento>> {
-            idDonacion, idDonante, idEntidad: UUID
+            idDonacion: UUID
+            idDonante: UUID
+            idEntidad: UUID
             subcategoria: Subcategoria
             cantidad: BigDecimal
             fechaEntrega: LocalDateTime
@@ -584,22 +642,29 @@ package categoria {
         private subcategorias: Set<String>
         {static} private agregadas: Map<String, Categoria>
         {static} private propuestas: Set<String>
+        {static} private POR_SUBCATEGORIA: Map<String, Categoria>
         --
+        {static} public de(subcategoria: String): Categoria
         {static} public de(subcategoria: Subcategoria): Categoria
         {static} public registrada(subcategoria: String): Optional<Categoria>
         {static} public buscar(codigoONombre: String): Optional<Categoria>
-        {static} public conocer(delCatalogo: Map<String, Categoria>, propuestas: Set<String>): void
+        {static} public conocer(delCatalogo: Map<String, Categoria>): void
+        {static} public conocer(delCatalogo: Map<String, Categoria>, propuestasDelCatalogo: Set<String>): void
         {static} public esPropuesta(subcategoria: Subcategoria): boolean
         {static} public subcategoriasConocidas(): Set<String>
         public getTipoDeBien(): TipoBien
         public getUnidades(): List<String>
         public admite(unidad: String): boolean
+        public getNombre(): String
+        public getSubcategorias(): Set<String>
     }
 
     class "Categoria.Unidades" as Unidades {
         {static} public KG: String = "kg"
         {static} public LITROS: String = "litros"
         {static} public UNIDADES: String = "unidades"
+        {field} {static} ~TODAS: List<String> = List.of(UNIDADES, KG, LITROS)
+        {static} private SINONIMOS: Map<String, String>
         {static} public canonica(unidad: String): String
         {static} public admiteDecimales(unidad: String): boolean
         {static} public aceptaCantidad(unidad: String, cantidad: BigDecimal): boolean
@@ -672,6 +737,10 @@ package entidad {
         public contactoParaNotificar(): Optional<MedioDeContacto>
         public contarNecesidadesCompatiblesCon(subcategoria: Subcategoria, fecha: LocalDate): int
         public recibirDonacion(donacion: Donacion, fecha: LocalDate): BigDecimal
+        public getContactos(): List<MedioDeContacto>
+        public getRepresentantes(): List<Representante>
+        public getCampanias(): List<Campania>
+        public recibirDonacion(subcategoria: Subcategoria, cantidad: BigDecimal, fecha: LocalDate): BigDecimal
     }
 
     class Direccion <<embeddable>> {
@@ -679,6 +748,10 @@ package entidad {
         private numero: int
         private localidad: Localidad
         private codigoPostal: String
+        private latitud: Double
+        private longitud: Double
+
+        public tieneCoordenadas(): boolean
     }
 
     class Localidad <<embeddable>> {
@@ -718,16 +791,18 @@ package entidad {
             protected unidad: String
 
             {abstract} public tipo(): TipoNecesidad
-            public actualizarDatos(nombre, descripcion, cantidadObjetivo, subcategoria): void
+            public actualizarDatos(nombre: String, descripcion: String, cantidadObjetivo: BigDecimal, subcategoria: Subcategoria): void
             public recibir(cantidad: BigDecimal, fecha: LocalDate): void
             public faltanteAl(fecha: LocalDate): BigDecimal
             public cantidadRecibidaAl(fecha: LocalDate): BigDecimal
             public estaSatisfechaAl(fecha: LocalDate): boolean
             public esCompatibleCon(buscada: Subcategoria): boolean
             public cambiarSubcategoria(nueva: Subcategoria): void
+            protected recibida(): BigDecimal
         }
 
         class NecesidadExtraordinaria {
+            public tipo(): TipoNecesidad
         }
 
         class NecesidadRecurrente {
@@ -738,6 +813,7 @@ package entidad {
             public actualizarPeriodo(hoy: LocalDate): void
             public recibir(cantidad: BigDecimal, fecha: LocalDate): void
             public cantidadRecibidaAl(fecha: LocalDate): BigDecimal
+            public tipo(): TipoNecesidad
         }
 
         enum TipoNecesidad <<enum>> {
@@ -795,9 +871,12 @@ package asignacion {
         private fechaCalculo: LocalDateTime
         private nuevo: boolean {transient}
 
-        {static} public de(idDonacion, resultado, fechaCalculo): RankingPrecalculado
+        {static} public de(idDonacion: UUID, resultado: ResultadoMatchmaking, fechaCalculo: LocalDateTime): RankingPrecalculado
         public resultado(algoritmos: List<String>): ResultadoMatchmaking
         public sinCandidatas(): boolean
+        public getId(): UUID
+        public isNew(): boolean
+        ~marcarPersistido(): void
     }
 
     class PuestoRanking <<embeddable>> {
@@ -872,7 +951,7 @@ NecesidadRecurrente --|> Necesidad
 
 PersonaDonante *-- "0..1" Documento
 PersonaDonante *-- "0..1" Direccion
-PersonaDonante --> "1" EstadoDonante
+PersonaDonante ..> EstadoDonante : getEstado()
 PersonaDonante *-- "0..*\ncontactos" MedioDeContacto
 PersonaDonante ..> EstadosDonante
 Documento ..> TipoDocumento
@@ -882,14 +961,14 @@ PersonaDonante ..> TipoPersona
 PersonaJuridica *-- "0..*" Representante
 Representante *-- "0..*" MedioDeContacto
 MedioDeContacto ..> Canal
-EstadosDonante ..> Catalogo
+EstadosDonante --> "1" Catalogo
 Catalogo ..> Estado : <<crea>>
 
 ' ─────────────── DONACIONES ───────────────
 
 Donacion *-- "0..*" Bien
 Donacion *-- "0..*\n{ordered}" CambioEstado
-Donacion --> "1" EstadoDonacionBase
+Donacion ..> EstadoDonacionBase : getEstado()
 Donacion *-- "0..1" Subcategoria
 Donacion --> "0..1" ProveedorLogistica
 Donacion ..> Asignacion
@@ -903,7 +982,7 @@ Donacion ..> DonacionCorregida : <<registra>>
 CargaDonacion --> "0..*" Bien
 CargaDonacion ..> Donacion : <<crea>>
 CambioEstado ..> EstadosDonacion
-EstadosDonacion ..> Catalogo
+EstadosDonacion --> "1" Catalogo
 Bien *-- "0..1" Subcategoria
 Bien ..> ClaveDeSegmentacion : <<crea>>
 Bien ..> TipoBien
