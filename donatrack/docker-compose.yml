@@ -56,7 +56,7 @@ services:
   # ══ INFRAESTRUCTURA ════════════════════════════════════════════════════════
 
   # Un único servidor PostgreSQL con una base por servicio.
-  # Las bases las crea db/init/01-crear-bases.sql, que la imagen ejecuta solo
+  # Las bases las crea db_script/init/01-crear-bases.sql, que la imagen ejecuta solo
   # cuando el volumen está vacío. Ver ese archivo para la justificación.
   postgres:
     image: postgres:16-alpine
@@ -71,7 +71,7 @@ services:
       - "5433:5432"
     volumes:
       - datos-postgres:/var/lib/postgresql/data
-      - ./db/init:/docker-entrypoint-initdb.d:ro
+      - ./db_script/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U donatrack -d postgres"]
       interval: 5s
@@ -334,7 +334,7 @@ volumes:
   # docker compose down -v
   #
   # OJO: el script que crea las bases solo corre con el volumen vacío. Si se
-  # agrega una base nueva a db/init, hay que hacer down -v para que se aplique.
+  # agrega una base nueva a db_script/init, hay que hacer down -v para que se aplique.
   datos-postgres:
   datos-rabbitmq:
   datos-mongo:

@@ -25,7 +25,7 @@ máquina local y probar tres flujos:
 ## 0. Requisitos previos
 
 - **Java 21** y **Maven**.
-- **Postman** (o cualquier cliente REST). La colección está en `donatrack/postman/`.
+- Un cliente HTTP: curl, el navegador o Swagger del servicio.
 
 Todos los servicios se levantan igual: `cd donatrack/servicio-<nombre>` y `mvn spring-boot:run`.
 
@@ -43,7 +43,7 @@ También se puede levantar todo junto con `docker compose up --build` desde `don
 ### Token (desde la Entrega 6)
 
 Los endpoints de `servicio-logistica` piden el JWT del Servicio de
-Autenticación (puerto 8088). Para probar con Postman:
+Autenticación (puerto 8088). Para probar a mano:
 
 1. Ingresar con la cuenta de administración: **POST**
    `http://localhost:8088/api/autenticacion/ingreso` con
@@ -149,7 +149,7 @@ existir en Donaciones para no obtener un error.
 
 ### 2.3 Qué tenés que ver
 
-1. **En Postman:** `200 OK` (rápido, no se cuelga). El body de respuesta va vacío.
+1. **En la respuesta:** `200 OK` (rápido, no se cuelga). El body va vacío.
 2. **En la consola de Logística:**
 
    ```text
@@ -217,7 +217,7 @@ depender de un servidor externo, hay un **mock** dentro de la misma app
 
 ### Qué tenés que ver
 
-1. **En Postman:** `200 OK` con el lote planificado: `estado: "COMPLETADO"` y, dentro de
+1. **En la respuesta:** `200 OK` con el lote planificado: `estado: "COMPLETADO"` y, dentro de
    `rutas`, el camión con sus paradas y las entregas creadas (en `LISTO_PARA_ENTREGAR`).
 2. **En la consola de Logística:** el log del mock:
 
