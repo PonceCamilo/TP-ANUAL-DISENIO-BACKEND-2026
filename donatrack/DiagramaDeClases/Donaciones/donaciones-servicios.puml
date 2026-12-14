@@ -44,6 +44,8 @@ skinparam package {
 
 ' Capa de servicios de servicio-donaciones y sus colaboradores (paquete ar.utn.donatrack.donaciones), Entregas 5 a 7.
 ' Entrega 7: paquetes observabilidad, limite y seguridad; traza en la bandeja de salida (TrazaDeSalida).
+' Catálogo de subcategorías (V10): CatalogoSubcategoriasService y su repositorio. Consultas públicas
+' (/publico/**): ConsultasPublicasService y PublicoMapper.
 ' Las clases del modelo y los DTOs aparecen solo como tipos (ver donaciones-modelo.puml).
 ' No se dibujan los controllers, los DTOs (salvo PaginaResponseDTO), las excepciones ni OpenApiConfig.
 ' --> asociación (atributo), ..> dependencia, ..|> realización, --|> herencia, +-- clase anidada.
@@ -66,6 +68,7 @@ package services {
         private mapper: DonacionMapper
         private validador: DonacionesValidator
         private entidadesValidator: EntidadesBeneficiariasValidator
+        private catalogo: CatalogoSubcategoriasService
 
         public cambiarEstado(id: UUID, dto: CambioEstadoRequestDTO): void
         public dividir(id: UUID, dto: DivisionRequestDTO): DonacionResponseDTO
@@ -105,6 +108,7 @@ package services {
         private eventos: ApplicationEventPublisher
         private personasValidator: PersonasValidator
         private mapper: DonacionMapper
+        private catalogo: CatalogoSubcategoriasService
 
         public registrar(dto: DonacionRequestDTO): List<DonacionResponseDTO>
     }
@@ -117,6 +121,7 @@ package services {
         private direcciones: DireccionMapper
         private contactos: ContactoMapper
         private representantes: RepresentanteMapper
+        private cuentas: AutenticacionClient
 
         public registrar(dto: PersonaDonanteRequestDTO): PersonaDonanteResponseDTO
         public obtenerDonante(id: UUID): PersonaDonanteResponseDTO
@@ -133,6 +138,7 @@ package services {
         private donaciones: RepositorioDonaciones
         private validador: EntidadesBeneficiariasValidator
         private mapper: EntidadBeneficiariaMapper
+        private catalogo: CatalogoSubcategoriasService
         private direcciones: DireccionMapper
         private contactos: ContactoMapper
         private representantes: RepresentanteMapper
@@ -175,6 +181,7 @@ package services {
         private factory: DonanteFactory
         private propiedades: DonacionesProperties
         private transaccion: TransactionOperations
+        private cuentas: AutenticacionClient
 
         public importarYResumir(csvStream: InputStream): ImportacionResumenResponseDTO
         public importar(csvStream: InputStream): ImportReport
@@ -249,6 +256,67 @@ package services {
         cada lote de 100 personas por separado.
         Todos los cron usan la zona America/Argentina/Buenos_Aires
         (FechaHoraArgentina.ZONA_ID), no la del servidor.
+    end note
+
+    class CatalogoSubcategoriasService {
+        {static} private GENERICAS: Set<String> = otro, otros, otra, otras
+        {static} private MAXIMO_DE_REEMPLAZOS: int = 10
+        private catalogo: RepositorioCatalogoSubcategorias
+        private donaciones: RepositorioDonaciones
+        private entidades: RepositorioEntidadesBeneficiarias
+        private acceso: ControlDeAcceso
+        private enTransaccionPropia: TransactionTemplate
+        private cadaCuanto: Duration
+
+        public cargarAlArrancar(): void «@EventListener(ApplicationReadyEvent)»
+        public recargar(): void
+        public registrarBienes(bienes: Collection<BienRequestDTO>): void
+        public registrarBienes(bienes: Collection<BienRequestDTO>, actual: Subcategoria): void
+        public registrar(subcategoria: String, categoria: Categoria): Optional<String>
+        public listar(): List<SubcategoriaDelCatalogoResponseDTO>
+        public propuestas(): List<SubcategoriaDelCatalogoResponseDTO>
+        public aprobar(id: Long): void «@Transactional»
+        public unificar(id: Long, existente: String): UnificacionSubcategoriaResponseDTO «@Transactional»
+        public borrar(id: Long): void «@Transactional»
+        public categorias(): List<CategoriaPublicaDTO>
+    }
+
+    class "CatalogoSubcategoriasService.Eleccion" as Eleccion <<record>> {
+        subcategoria: String
+        categoria: Categoria
+    }
+
+    note as NotaCatalogo
+        Catálogo de subcategorías (V10). Lo que una persona
+        donante o una entidad escribe con "Otro" queda PROPUESTA
+        (en una transacción propia: si dos la escriben a la vez,
+        la segunda choca con la clave única sin perder su
+        donación). Lo que escribe la administración se agrega
+        directo. Aprobar, unificar y borrar son de la
+        administración; unificar pasa las donaciones y
+        necesidades a la existente (Donacion.cambiarSubcategoria).
+        Le pasa a Categoria lo que hay en el catálogo al arrancar,
+        al cambiar y cada minuto (donaciones.catalogo.refresco-ms),
+        en TODAS las instancias: no usa ShedLock.
+    end note
+
+    class ConsultasPublicasService <<@Transactional(readOnly)>> {
+        private donaciones: RepositorioDonaciones
+        private entidades: RepositorioEntidadesBeneficiarias
+        private mapper: PublicoMapper
+
+        public entregadas(desde: LocalDate, hasta: LocalDate, pagina: SolicitudPagina): PaginaResponseDTO<DonacionEntregadaPublicaDTO>
+        public entidades(pagina: SolicitudPagina): PaginaResponseDTO<EntidadPublicaDTO>
+        public entidad(id: UUID): EntidadPublicaDTO
+        public subcategorias(): List<String>
+    }
+
+    note as NotaPublico
+        Lo que se ve sin iniciar sesión (/publico/**):
+        donaciones entregadas (por defecto, los últimos
+        meses), entidades con su ubicación y necesidades
+        abiertas, y las subcategorías en uso. Sin datos
+        de contacto ni de las personas donantes.
     end note
 
     abstract class AlgoritmoAsignacionBase <<abstracta>> {
@@ -596,8 +664,37 @@ package limite {
 package seguridad {
 
     class ControlDeAcceso {
+        {static} private SIN_IDENTIDAD: Identidad
+
+        public actual(): Identidad
         public exigirDonante(idDonante: UUID): void
-        public exigirVerDonacion(idDonante: UUID, idEntidad: UUID): void
+        public exigirEntidad(idEntidad: UUID): void
+        public exigirVerDonacion(idDonante: UUID, idEntidadAsignada: UUID): void
+        public limitarAlUsuario(filtro: FiltroDonaciones): FiltroDonaciones
+        public exigirAltaDeDonante(email: String, tipo: String): void
+        public exigirAltaDeEntidad(emailsDeLaEntidad: Collection<String>): void
+    }
+
+    class Identidad <<record>> {
+        email: String
+        rol: String
+        perfilId: UUID
+        tipoDonante: String
+
+        {static} public desde(token: Jwt): Identidad
+        public esAdministrador(): boolean
+        public esDonante(): boolean
+        public esEntidad(): boolean
+        public tienePerfil(): boolean
+        public esPerfil(id: UUID): boolean
+    }
+
+    class Roles {
+        {static} public DONANTE: String = "DONANTE"
+        {static} public ENTIDAD_BENEFICIARIA: String = "ENTIDAD_BENEFICIARIA"
+        {static} public ADMINISTRADOR: String = "ADMINISTRADOR"
+        {static} public CHOFER: String = "CHOFER"
+        {static} public SERVICIO: String = "SERVICIO"
     }
 
     class ClaveDeServicioFilter {
@@ -609,8 +706,10 @@ package seguridad {
 
     note as NotaSeguridad
         Entrega 6: el JWT de Autenticación lo valida
-        SeguridadConfig (resource server) y ControlDeAcceso
-        que cada persona opere sobre lo suyo (perfilId).
+        SeguridadConfig (resource server); Identidad lee
+        del token el email, el rol y el perfilId, y
+        ControlDeAcceso exige que cada persona opere sobre
+        lo suyo (limitarAlUsuario recorta los listados).
         Entrega 7: ClaveDeServicioFilter da el rol SERVICIO
         al broker en /logistica/eventos si trae la clave;
         sin DONACIONES_CLAVE_EVENTOS la ruta sigue abierta.
@@ -626,6 +725,25 @@ package integracion.autenticacion {
 }
 
 package clientes {
+
+    class AutenticacionClient {
+        private salida: BandejaDeSalida
+        private propiedades: DonacionesProperties
+
+        public avisaImportados(): boolean
+        public notificarImportados(donantes: List<DonanteImportado>): void
+    }
+
+    class "AutenticacionClient.DonanteImportado" as DonanteImportado <<record>> {
+        donanteId: UUID
+        email: String
+        nombre: String
+        tipoDonante: String
+    }
+
+    class "AutenticacionClient.CuentasImportadas" as CuentasImportadas <<record>> {
+        donantes: List<DonanteImportado>
+    }
 
     class NotificacionClient {
         private salida: BandejaDeSalida
@@ -684,8 +802,11 @@ package clientes {
     }
 
     note as NotaClientes
-        NotificacionClient e IncentivosClient no llaman a nadie:
-        encolan el aviso en la bandeja de salida.
+        NotificacionClient, IncentivosClient y
+        AutenticacionClient no llaman a nadie: encolan
+        el aviso en la bandeja de salida (Autenticación
+        crea la cuenta de cada persona importada; apagado
+        con donaciones.cuentas.avisar-importados).
         BrokerLogisticaClient llama directo al broker
         (servicio-broker-logistica, 8087): el despacho
         necesita la respuesta.
@@ -789,6 +910,12 @@ package validations {
 }
 
 package mappers {
+
+    class PublicoMapper {
+        public ubicacion(entidad: EntidadBeneficiaria): UbicacionPublicaDTO
+        public entregada(donacion: Donacion, entidad: EntidadBeneficiaria): DonacionEntregadaPublicaDTO
+        public entidad(entidad: EntidadBeneficiaria, hoy: LocalDate): EntidadPublicaDTO
+    }
 
     class DonacionMapper {
         public toDTO(donacion: Donacion): DonacionResponseDTO
@@ -932,12 +1059,20 @@ package util {
         {static} public normalizar(texto: String): String
     }
 
+    class Cantidades {
+        {static} public esEntera(cantidad: BigDecimal): boolean
+        {static} public tieneDecimalesPermitidos(cantidad: BigDecimal): boolean
+        {static} public normalizar(cantidad: BigDecimal): BigDecimal
+        {static} public enTexto(cantidad: BigDecimal): String
+    }
+
     class FechaHoraArgentina {
         {static} public ZONA_ID: String = "America/Argentina/Buenos_Aires"
         {static} public ZONA: ZoneId
 
         {static} public ahora(): LocalDateTime
         {static} public hoy(): LocalDate
+        {static} public reloj(): Clock
         {static} public usarReloj(reloj: Clock): void
         {static} public restablecerReloj(): void
     }
@@ -950,6 +1085,8 @@ package util {
         NormalizadorTexto: minúsculas, sin acentos y con los
         espacios colapsados (subcategorías y matching).
         FechaHoraArgentina: el reloj se puede reemplazar en los tests.
+        Cantidades (V8): cantidades con decimales; kg y litros
+        los admiten, las unidades tienen que ser enteras.
         Donaciones, donantes y entidades responden sus listados
         con PaginaResponseDTO.desde(Pagina).
     end note
@@ -979,15 +1116,31 @@ package interfaces.repositories {
         public obtenerPorIds(ids: Collection<UUID>): List<Donacion>
         public existenDelDonante(idDonante: UUID): boolean
         public existenAsignadasA(idEntidad: UUID): boolean
+        public contarPorEstado(): Map<String, Long>
+        public buscarEntregadas(desde: LocalDate, hasta: LocalDate, pagina: SolicitudPagina): Pagina<Donacion>
+        public subcategoriasUsadas(): List<String>
+        public contarPorSubcategoria(): Map<String, Long>
+        public conSubcategoria(subcategoriaNormalizada: String): List<Donacion>
     }
 
     interface RepositorioEntidadesBeneficiarias {
         public guardar(entidad: EntidadBeneficiaria): void
         public buscarTodas(): List<EntidadBeneficiaria>
         public buscar(pagina: SolicitudPagina): Pagina<EntidadBeneficiaria>
+        public buscarPorEmail(email: String, pagina: SolicitudPagina): Pagina<EntidadBeneficiaria>
         public buscarPorId(id: UUID): Optional<EntidadBeneficiaria>
         public obtenerPorIds(ids: Collection<UUID>): List<EntidadBeneficiaria>
         public eliminar(entidad: EntidadBeneficiaria): void
+        public subcategoriasDeNecesidades(): List<String>
+        public conNecesidadesDe(subcategoriaNormalizada: String): List<EntidadBeneficiaria>
+        public contarNecesidadesPorSubcategoria(): Map<String, Long>
+    }
+
+    interface RepositorioCatalogoSubcategorias {
+        public todas(): List<SubcategoriaDelCatalogo>
+        public buscarPorId(id: Long): Optional<SubcategoriaDelCatalogo>
+        public buscarPorNombre(nombreNormalizado: String): Optional<SubcategoriaDelCatalogo>
+        public guardar(subcategoria: SubcategoriaDelCatalogo): void
     }
 
     interface RepositorioPersonasDonantes {
@@ -1055,6 +1208,10 @@ package repositories {
         public reconciliar(): int
     }
 
+    class CatalogoSubcategoriasRepository {
+        private jpa: SubcategoriaCatalogoJpaRepository
+    }
+
     package jpa {
 
         interface DonacionJpaRepository {
@@ -1062,9 +1219,36 @@ package repositories {
             public findByEstadoNombreAndIdGreaterThan(estadoNombre: String, id: UUID, lote: Pageable): List<Donacion>
             public existsByIdDonante(idDonante: UUID): boolean
             public existsByIdEntidadBeneficiaria(idEntidadBeneficiaria: UUID): boolean
+            public contarPorEstado(): List<TotalPorEstado> «@Query»
+            public subcategoriasUsadas(): List<String> «@Query»
+            public totalesPorSubcategoria(): List<TotalPorSubcategoria> «@Query»
+            public conSubcategoria(subcategoria: String): List<Donacion> «@Query»
+        }
+
+        interface "DonacionJpaRepository.TotalPorEstado" as TotalPorEstado <<proyeccion>> {
+            public getEstado(): String
+            public getTotal(): long
+        }
+
+        interface "DonacionJpaRepository.TotalPorSubcategoria" as TotalDonacionesPorSubcategoria <<proyeccion>> {
+            public getSubcategoria(): String
+            public getTotal(): Long
         }
 
         interface EntidadBeneficiariaJpaRepository {
+            public buscarPorEmail(email: String, pagina: Pageable): Page<EntidadBeneficiaria> «@Query»
+            public subcategoriasDeNecesidades(): List<String> «@Query»
+            public conNecesidadesDe(subcategoria: String): List<EntidadBeneficiaria> «@Query»
+            public necesidadesPorSubcategoria(): List<TotalPorSubcategoria> «@Query»
+        }
+
+        interface "EntidadBeneficiariaJpaRepository.TotalPorSubcategoria" as TotalNecesidadesPorSubcategoria <<proyeccion>> {
+            public getSubcategoria(): String
+            public getTotal(): Long
+        }
+
+        interface SubcategoriaCatalogoJpaRepository {
+            public findByNombreNormalizado(nombreNormalizado: String): Optional<SubcategoriaDelCatalogo>
         }
 
         interface PersonaDonanteJpaRepository {
@@ -1100,6 +1284,8 @@ package repositories {
             public buscarDestinosConListos(estado: EstadoMensaje, ahora: LocalDateTime): List<String> «@Query»
             public buscarListos(estado: EstadoMensaje, destino: String, ahora: LocalDateTime, pagina: Pageable): List<MensajeSaliente> «@Query»
             public countByEstado(estado: EstadoMensaje): long
+            public resumirSinEnviar(estado: EstadoMensaje): List<ResumenDeSalida> «@Query»
+            public findByDestino(destino: String): List<MensajeSaliente>
             public borrarEnviadosAntesDe(estado: EstadoMensaje, limite: LocalDateTime): int «@Modifying»
         }
     }
@@ -1143,6 +1329,9 @@ package "Spring Data JPA" as springdata {
     }
 
     interface "JpaRepository<MensajeSaliente, UUID>" as JpaMensaje <<externa>> #BFDFF2 {
+    }
+
+    interface "JpaRepository<SubcategoriaDelCatalogo, Long>" as JpaCatalogo <<externa>> #BFDFF2 {
     }
 }
 
@@ -1188,6 +1377,30 @@ package config {
         {static} public crear(builder: RestClient.Builder, urlBase: String, api: Class<T>): T
     }
 
+    class ValidacionConfig {
+        public relojDeArgentina(): ValidationConfigurationCustomizer «@Bean»
+    }
+
+    class CompletarEsquemaDeBaseVieja <<Callback de Flyway>> {
+        public supports(event: Event, context: Context): boolean
+        public canHandleInTransaction(event: Event, context: Context): boolean
+        public handle(event: Event, context: Context): void
+        public getCallbackName(): String
+        {static} public sentenciasDelScript(): List<String>
+    }
+
+    note as NotaBaseVieja
+        ValidacionConfig: @PastOrPresent y @FutureOrPresent
+        usan el reloj de FechaHoraArgentina.
+        CompletarEsquemaDeBaseVieja: una base anterior a
+        la Entrega 5 que Flyway marcó en la versión 1 sin
+        ejecutar V1 se completa con
+        db/reparacion/completar-esquema-v1.sql (todo IF NOT
+        EXISTS) antes de V2, en vez de tener que borrarla.
+    end note
+
+    NotaBaseVieja .. CompletarEsquemaDeBaseVieja
+
     class IdDeCorrelacion {
         {static} public ENCABEZADO: String = "X-Correlation-Id"
         {static} public CLAVE_MDC: String = "correlationId"
@@ -1213,6 +1426,7 @@ EntidadesBeneficiariasRepository ..|> RepositorioEntidadesBeneficiarias
 PersonaDonanteRepository ..|> RepositorioPersonasDonantes
 CandidatosAsignacionRepository ..|> RepositorioCandidatosAsignacion
 RecepcionesEntidadRepository ..|> RepositorioRecepcionesEntidad
+CatalogoSubcategoriasRepository ..|> RepositorioCatalogoSubcategorias
 
 DonacionJpaRepository --|> JpaDonacion
 DonacionJpaRepository --|> SpecDonacion
@@ -1221,6 +1435,7 @@ PersonaDonanteJpaRepository --|> JpaPersona
 RankingPrecalculadoJpaRepository --|> JpaRanking
 RecepcionDiariaJpaRepository --|> JpaRecepcion
 MensajeSalienteJpaRepository --|> JpaMensaje
+SubcategoriaCatalogoJpaRepository --|> JpaCatalogo
 
 NotificacionTransportRest ..|> NotificacionTransport
 NotificacionTransportAmqp ..|> NotificacionTransport
@@ -1249,6 +1464,24 @@ DonacionConsultasService --> EntidadBeneficiariaMapper
 DonacionConsultasService --> DonacionesValidator
 SegmentadorDonacionesService --> PersonasValidator
 SegmentadorDonacionesService --> DonacionMapper
+
+' ─────────────── CATÁLOGO Y CONSULTAS PÚBLICAS ───────────────
+
+' norank: estas tres no ordenan el layout (con rango, el paquete services duplica su alto).
+DonacionComandosService -[norank]-> CatalogoSubcategoriasService
+SegmentadorDonacionesService -[norank]-> CatalogoSubcategoriasService
+EntidadesBeneficiariasService -[norank]-> CatalogoSubcategoriasService
+CatalogoSubcategoriasService --> RepositorioCatalogoSubcategorias
+CatalogoSubcategoriasService --> RepositorioDonaciones
+CatalogoSubcategoriasService --> RepositorioEntidadesBeneficiarias
+CatalogoSubcategoriasService --> ControlDeAcceso
+CatalogoSubcategoriasService +-- Eleccion
+NotaCatalogo .. CatalogoSubcategoriasService
+ConsultasPublicasService --> RepositorioDonaciones
+ConsultasPublicasService --> RepositorioEntidadesBeneficiarias
+ConsultasPublicasService --> PublicoMapper
+ConsultasPublicasService ..> PaginaResponseDTO
+NotaPublico .. ConsultasPublicasService
 PlanificacionEntregasService --> BrokerLogisticaClient
 
 ' ─────────────── LOGÍSTICA ───────────────
@@ -1277,6 +1510,13 @@ NotaNotificador .. Notificador
 
 NotificacionClient --> BandejaDeSalida
 IncentivosClient --> BandejaDeSalida
+AutenticacionClient --> BandejaDeSalida
+AutenticacionClient --> DonacionesProperties
+AutenticacionClient +-- DonanteImportado
+AutenticacionClient +-- CuentasImportadas
+CuentasImportadas --> "0..*" DonanteImportado
+PersonaDonanteService --> AutenticacionClient
+CsvImportService --> AutenticacionClient
 BandejaDeSalida --> MensajeSalienteJpaRepository
 BandejaDeSalida ..> MensajeSaliente : <<crea>>
 BandejaDeSalida ..> Destinos
@@ -1297,6 +1537,10 @@ LimiteDeSolicitudes --> "5" Cupos
 LimiteDeSolicitudes ..> Politica
 NotaLimite .. LimiteDeSolicitudes
 NotaSeguridad .. ClaveDeServicioFilter
+ControlDeAcceso ..> Identidad : actual()
+ControlDeAcceso ..> FiltroDonaciones
+Identidad ..> Roles
+ClaveDeServicioFilter ..> Roles
 NotaSalida .. RelayDeMensajes
 NotaClientes .. NotificacionClient
 
@@ -1367,8 +1611,13 @@ PersonaDonanteRepository --> PersonaDonanteJpaRepository
 CandidatosAsignacionRepository --> RankingPrecalculadoJpaRepository
 RecepcionesEntidadRepository --> RecepcionDiariaJpaRepository
 RecepcionDiariaJpaRepository +-- TotalPorEntidad
+DonacionJpaRepository +-- TotalPorEstado
+DonacionJpaRepository +-- TotalDonacionesPorSubcategoria
+EntidadBeneficiariaJpaRepository +-- TotalNecesidadesPorSubcategoria
+CatalogoSubcategoriasRepository --> SubcategoriaCatalogoJpaRepository
 NotaRepositorios .. DonacionesRepository
 
 NotaPropiedades .. DonacionesProperties
+ValidacionConfig ..> FechaHoraArgentina
 
 @enduml

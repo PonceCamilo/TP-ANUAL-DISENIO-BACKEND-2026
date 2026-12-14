@@ -16,7 +16,9 @@ skinparam class {
 ' (db/migration: V1 esquema de la Entrega 5, V2 cambios de la revisión, V3
 ' normalización de datos, V4 bloqueo de tareas, V5 datos para la interfaz de
 ' la Entrega 6: coordenadas, fecha y fotos de entrega, V6 unidad de la necesidad y
-' ruta de la donación, V7 traza de los avisos de la Entrega 7) y Hibernate lo valida al
+' ruta de la donación, V7 traza de los avisos de la Entrega 7, V8 cantidades con
+' decimales, V9 motivo de baja, V10 catálogo de subcategorías; V3 es una migración
+' en Java, db/migration/V3__normalizar_subcategorias_y_documentos) y Hibernate lo valida al
 ' arrancar (ddl-auto=validate): mismos nombres de tabla y columna, mismos
 ' tipos, PK, FK, restricciones e índices que las entidades JPA.
 
@@ -186,6 +188,19 @@ entity donacion_foto_entrega {
   url : varchar(2048) <<NN>>
 }
 
+' ─────────────── CATÁLOGO DE SUBCATEGORÍAS (V10) ───────────────
+
+entity subcategoria_catalogo {
+  id : bigint <<PK>> (identity)
+  --
+  nombre : varchar(255) <<NN>>
+  nombre_normalizado : varchar(255) <<NN, UQ>>
+  categoria : varchar(30) <<NN, CK>>
+  estado : varchar(20) <<NN, CK>>
+  reemplazo : varchar(255)
+  creada : timestamp(6) <<NN>>
+}
+
 ' ─────────────── TABLAS DE LECTURA (Entrega 5) ───────────────
 
 entity ranking_precalculado <<desnormalizada>> {
@@ -278,6 +293,7 @@ legend right
   donacion (Entrega 6): (fecha_entrega DESC) para la landing pública
   persona_donante: (estado) · (ultima_interaccion) · email UNIQUE
   ranking_puesto: (id_donacion) · mensaje_saliente: (estado, proximo_intento)
+  subcategoria_catalogo (V10): nombre_normalizado UNIQUE
   Columnas FK de las colecciones: bien, cambio_estado, medio_de_contacto,
              representante, campania, necesidad · entidad_recepcion_diaria: (fecha)
   ----
@@ -309,6 +325,9 @@ legend right
   necesidad_recurrente.periodo ∈ {SEMANAL, MENSUAL, CUATRIMESTRAL, ANUAL}
   donacion.proveedor_logistica ∈ {DONATRACK, EXTERNA}
   mensaje_saliente.estado ∈ {PENDIENTE, ENVIADO, FALLIDO}
+  subcategoria_catalogo.categoria ∈ {ALIMENTOS, BEBIDAS, MEDICAMENTOS, ROPA, UTILES_ESCOLARES,
+             HIGIENE, JUGUETES, MUEBLES, OTROS}
+  subcategoria_catalogo.estado ∈ {APROBADA, PROPUESTA, BORRADA, UNIFICADA}
   ----
   <b>Herencia</b>
   JOINED: persona_donante → persona_humana | persona_juridica
@@ -336,6 +355,17 @@ legend right
   bien.foto y donacion_foto_entrega.url: URLs http o https (no se suben archivos).
   donacion_foto_entrega: fotos de la recepción, hasta 10, que llegan con el aviso de
              entrega exitosa (logística → broker → donaciones).
+  ----
+  <b>Catálogo de subcategorías (V10)</b>
+  subcategoria_catalogo: las subcategorías que se ofrecen al donar o al cargar una necesidad,
+             cada una con su categoría. Arranca con las del formulario.
+  Lo que una persona donante o una entidad escribe con "Otro" queda PROPUESTA hasta que la
+             administración la aprueba (APROBADA) o la unifica con una existente (UNIFICADA,
+             con su nombre en reemplazo). La administración también puede borrarla (BORRADA).
+  Solo se ofrecen las APROBADAS. Ninguna fila se elimina: las donaciones que la usan
+             conservan su categoría.
+  Sin FK: donacion, bien y necesidad siguen guardando la subcategoría como texto; se cruzan
+             con el catálogo por el nombre normalizado. La categoría no se guarda: se deduce.
 endlegend
 
 @enduml

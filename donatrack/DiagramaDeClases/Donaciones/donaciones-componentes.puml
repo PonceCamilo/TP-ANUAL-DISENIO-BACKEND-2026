@@ -41,7 +41,7 @@ actor "Cliente HTTP\n(Postman)" as cliente
 actor "Operación\n(healthcheck)" as operacion
 component "donatrack-frontend :8080\n(Thymeleaf, guarda el JWT\nen la sesión del servidor)" as front <<externo>>
 
-interface "REST\n/donantes\n/donaciones\n/entidades\n(Authorization: Bearer JWT)" as apiDominio
+interface "REST\n/donantes\n/donaciones\n/entidades\n/subcategorias\n(Authorization: Bearer JWT)" as apiDominio
 interface "REST\n/publico/**\n(sin login, sin datos\npersonales)" as apiPublica
 interface "REST\n/logistica/eventos" as apiEventos
 interface "Salud\n/actuator/health\n/liveness · /readiness" as apiActuator
@@ -49,7 +49,7 @@ interface "Métricas\n/actuator/prometheus\n(puerto interno 8089)" as apiMetrica
 
 component "servicio-donaciones :8081" as donaciones {
 
-    component "Límite de solicitudes (Entrega 7)\npor IP, antes de validar el token;\npor cuenta, después (leer, escribir,\nimportar) · 429 + Retry-After" as limite
+    component "Límite de solicitudes (Entrega 7)\npor IP, antes de validar el token;\npor cuenta, después (leer, escribir,\nimportar); /publico/**, cupo propio\npor IP · 429 + Retry-After" as limite
     component "ClaveDeServicioFilter\n(X-DonaTrack-Servicio,\nsolo /logistica/eventos)" as clave
     component "Observabilidad (Entrega 7)\nMicrometer: métricas HTTP, de donaciones\ny de la bandeja de salida; tareas programadas\nBrave: trazas · logs JSON con traceId\ny X-Correlation-Id" as observabilidad
     component "Seguridad (Entrega 6)\nSpring Security, resource server\nRS256 · emisor · audiencia · vigencia\npermisos por rol (claim rol)" as seguridad
@@ -59,24 +59,25 @@ component "servicio-donaciones :8081" as donaciones {
     component "GlobalExceptionHandler\n400 · 403 · 404 · 405 · 409\n413 · 415 · 422 · 503\n(503 también sin base:\nespera 5 s una conexión)" as errores
 
     component "Services\ncomandos y consultas,\nmanejadores de logística" as services
-    component "Procesos programados\n«@Scheduled», zona Argentina\n00:00 inactividad · 03:00 reconciliación\n03:30 matchmaking · 04:00 despacho\n(de a lotes de 100)" as crons
+    component "Procesos programados\n«@Scheduled», zona Argentina\n00:00 inactividad · 03:00 reconciliación\n03:30 matchmaking · 04:00 despacho\n(de a lotes de 100) · 04:30 limpieza\nde la bandeja de salida" as crons
     component "Bloqueo de tareas\n(ShedLock: una instancia\npor tarea; las nocturnas lo\nretienen 5 min como mínimo)" as shedlock
     component "Algoritmos de asignación\n(enchufables: compatibilidad\nsemántica, sub-atendidas)" as algoritmos
     component "Importación CSV\n(lotes de 500 por transacción)" as csv
+    component "Catálogo de subcategorías (V10)\n(propuestas, aprobación, unificación\ny baja; cada instancia lo vuelve\na leer cada minuto)" as catalogo
 
     component "Eventos de dominio\ny oyentes\n(bandeja de candidatos,\nnecesidades, avisos)" as eventos
     component "Bandeja de salida (outbox)\n+ relay cada 5 s\n(un hilo por destino,\ncorte a los 30 s,\nreintentos con espera;\ncada aviso guarda la traza\ndel pedido: traceparent, V7)" as outbox
 
     component "Puertos de repositorio\n(interfaces.repositories)\n+ adaptadores" as repos
     component "ORM\nSpring Data JPA + Hibernate 6\n(ddl-auto=validate, carga diferida,\nlectura por lotes de 100,\nescritura por lotes de 50)" as orm
-    component "Migraciones\n(Flyway V1–V7)" as flyway
+    component "Migraciones\n(Flyway V1–V10)" as flyway
 
-    component "Clientes HTTP\n(@HttpExchange + RestClient,\ntimeouts 2 s / 5 s)" as clientes
+    component "Clientes HTTP\n(@HttpExchange + RestClient,\ntimeouts 2 s / 5 s;\nal broker, hasta 20 s)" as clientes
     component "NotificacionTransport\n(REST | AMQP con confirmación)" as transporte
 }
 
 database "PostgreSQL 16\ndonaciones_db" as db {
-    folder "Tablas del dominio\n(normalizadas)" as tablasDominio
+    folder "Tablas del dominio\n(normalizadas, con el catálogo\nde subcategorías, V10)" as tablasDominio
     folder "Tablas de lectura\n(desnormalizadas, Entrega 5)\nranking_precalculado, ranking_puesto\nentidad_recepcion_diaria" as tablasLectura
     folder "Infraestructura\nmensaje_saliente, shedlock\nflyway_schema_history" as tablasInfra
 }
@@ -123,6 +124,9 @@ observabilidad ..> loki : logs por la salida estándar
 
 controllers --> services
 controllers --> csv : POST /donantes/import
+controllers --> catalogo : /subcategorias
+services --> catalogo : lo escrito con Otro\nqueda propuesto
+catalogo --> repos
 controllers ..> errores : excepciones → código HTTP
 crons --> services
 crons ..> shedlock : antes de correr

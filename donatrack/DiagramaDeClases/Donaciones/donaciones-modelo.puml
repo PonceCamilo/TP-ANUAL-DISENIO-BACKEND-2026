@@ -39,7 +39,8 @@ skinparam package {
     FontColor #444444
 }
 
-' Modelo de dominio de servicio-donaciones (paquete ar.utn.donatrack.donaciones.models), Entregas 5 a 7.
+' Modelo de dominio de servicio-donaciones (paquete ar.utn.donatrack.donaciones.models), Entregas 5 a 7,
+' con las categorías y el catálogo de subcategorías (V10).
 ' No se dibujan getters/setters/builders generados por Lombok.
 ' {transient}: atributo @Transient (no se persiste). <<embeddable>>: @Embeddable.
 ' <<valor>>: objeto de valor que no se persiste aparte (record o snapshot).
@@ -343,6 +344,7 @@ package donacion {
         public agregarBien(bien: Bien): void
         public reemplazarBien(idBien: UUID, nuevo: Bien): void
         public corregirDatos(nuevos: List<Bien>, motivo: String): void
+        public cambiarSubcategoria(nueva: Subcategoria, motivo: String): void
         public tieneBienesVencidosAl(fecha: LocalDate): boolean
         public primerVencimientoPasadoAl(fecha: LocalDate): Optional<LocalDate>
         public exigirSinBienesVencidosAl(fecha: LocalDate): void
@@ -474,6 +476,7 @@ package donacion {
             public vencimiento(): Optional<LocalDate>
             public nuevo(): Optional<Boolean>
             public claveDeSegmentacion(): ClaveDeSegmentacion
+            public cambiarSubcategoria(nueva: Subcategoria): void
             {abstract} protected criterioDeSegmentacion(): Object
         }
 
@@ -563,6 +566,93 @@ package categoria {
     end note
 
     NotaSubcategoria .. Subcategoria
+
+    enum Categoria <<enum>> {
+        ALIMENTOS
+        BEBIDAS
+        MEDICAMENTOS
+        ROPA
+        UTILES_ESCOLARES
+        HIGIENE
+        JUGUETES
+        MUEBLES
+        OTROS
+        --
+        private nombre: String
+        private tipoDeBien: TipoBien
+        private unidades: List<String>
+        private subcategorias: Set<String>
+        {static} private agregadas: Map<String, Categoria>
+        {static} private propuestas: Set<String>
+        --
+        {static} public de(subcategoria: Subcategoria): Categoria
+        {static} public registrada(subcategoria: String): Optional<Categoria>
+        {static} public buscar(codigoONombre: String): Optional<Categoria>
+        {static} public conocer(delCatalogo: Map<String, Categoria>, propuestas: Set<String>): void
+        {static} public esPropuesta(subcategoria: Subcategoria): boolean
+        {static} public subcategoriasConocidas(): Set<String>
+        public getTipoDeBien(): TipoBien
+        public getUnidades(): List<String>
+        public admite(unidad: String): boolean
+    }
+
+    class "Categoria.Unidades" as Unidades {
+        {static} public KG: String = "kg"
+        {static} public LITROS: String = "litros"
+        {static} public UNIDADES: String = "unidades"
+        {static} public canonica(unidad: String): String
+        {static} public admiteDecimales(unidad: String): boolean
+        {static} public aceptaCantidad(unidad: String, cantidad: BigDecimal): boolean
+    }
+
+    note as NotaCategoria
+        La categoría no se guarda: se deduce de la subcategoría
+        (lista fija de cada categoría + catálogo). Una desconocida
+        cae en OTROS. Define el tipo de bien (qué dato pide cada
+        bien: vencimiento, nuevo o usado, o ninguno) y las unidades
+        que admite (alimentos en kg, bebidas en litros, el resto
+        en unidades; OTROS admite cualquiera).
+    end note
+
+    NotaCategoria .. Categoria
+
+    class SubcategoriaDelCatalogo {
+        private id: Long
+        private nombre: String
+        private nombreNormalizado: String {unique}
+        private categoria: Categoria
+        private estado: EstadoSubcategoria
+        private reemplazo: String
+        private creada: LocalDateTime
+
+        {static} public nueva(nombre: String, categoria: Categoria, ahora: LocalDateTime): SubcategoriaDelCatalogo
+        {static} public propuesta(nombre: String, categoria: Categoria, ahora: LocalDateTime): SubcategoriaDelCatalogo
+        public seOfrece(): boolean
+        public estaPropuesta(): boolean
+        public estaUnificada(): boolean
+        public aprobar(): void
+        public proponerDeNuevo(): void
+        public ocultar(): void
+        public unificarCon(existente: SubcategoriaDelCatalogo): void
+    }
+
+    enum EstadoSubcategoria <<enum>> {
+        APROBADA
+        PROPUESTA
+        BORRADA
+        UNIFICADA
+    }
+
+    note as NotaCatalogo
+        Catálogo de subcategorías (V10): lo que una persona
+        donante o una entidad escribe con "Otro" queda PROPUESTA
+        hasta que la administración la aprueba o la unifica con
+        una existente (UNIFICADA, con su nombre en reemplazo).
+        Solo se ofrecen las APROBADAS. Ninguna se elimina: las
+        donaciones que la usan conservan su categoría.
+    end note
+
+    NotaCatalogo .. SubcategoriaDelCatalogo
 }
 
 package entidad {
@@ -634,6 +724,7 @@ package entidad {
             public cantidadRecibidaAl(fecha: LocalDate): BigDecimal
             public estaSatisfechaAl(fecha: LocalDate): boolean
             public esCompatibleCon(buscada: Subcategoria): boolean
+            public cambiarSubcategoria(nueva: Subcategoria): void
         }
 
         class NecesidadExtraordinaria {
@@ -816,6 +907,15 @@ EstadosDonacion ..> Catalogo
 Bien *-- "0..1" Subcategoria
 Bien ..> ClaveDeSegmentacion : <<crea>>
 Bien ..> TipoBien
+Donacion ..> Unidades : dividir()
+
+' ─────────────── CATEGORÍAS Y CATÁLOGO ───────────────
+
+Categoria --> "1" TipoBien
+Categoria ..> Subcategoria : de()
+Categoria +-- Unidades
+SubcategoriaDelCatalogo --> "1" Categoria
+SubcategoriaDelCatalogo --> "1" EstadoSubcategoria
 
 ' ─────────────── ENTIDADES BENEFICIARIAS ───────────────
 
