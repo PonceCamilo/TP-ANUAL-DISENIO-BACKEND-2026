@@ -38,7 +38,16 @@ class BandejaDeCandidatosOyenteTest {
     @Test
     @DisplayName("Una donación dada de baja no deja su ranking huérfano")
     void baja() {
-        oyente.alDarseDeBaja(new DonacionDadaDeBaja(idDonacion));
+        oyente.alDarseDeBaja(new DonacionDadaDeBaja(idDonacion, "Llegó rota"));
+
+        verify(candidatos).eliminar(idDonacion);
+    }
+
+    @Test
+    @DisplayName("Entrega 7: al corregir los datos, las candidatas calculadas con los viejos salen de la bandeja")
+    void correccion() {
+        oyente.alCorregirse(new ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCorregida(
+                idDonacion, UUID.randomUUID()));
 
         verify(candidatos).eliminar(idDonacion);
     }

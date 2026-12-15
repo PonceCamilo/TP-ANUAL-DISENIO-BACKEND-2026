@@ -1,0 +1,70 @@
+// Entrega 7 · Contrato gRPC del Servicio de Notificaciones.
+//
+// Es el mismo componente notificador de siempre ("dado un destinatario, un mensaje
+// y un medio, realizar el envío"), expuesto por gRPC además de REST y RabbitMQ.
+// Se eligió gRPC porque este servicio es el que más necesita comunicación en tiempo
+// real: Suscribir abre un flujo (server streaming) por el que el servidor EMPUJA cada
+// cambio de estado de una notificación, sin que el cliente haga polling cada pocos
+// segundos como hoy con GET /notificaciones/no-leidas.
+//
+// Autenticación (metadata de la llamada, el equivalente a los headers HTTP):
+//   Enviar    -> x-donatrack-servicio: <DONATRACK_SERVICIOS_KEY>   (solo servicios)
+//   Suscribir -> authorization: Bearer <JWT de Autenticación>      (una persona o la administración)
+//                x-donatrack-frontend: <AUTH_FRONTEND_KEY>         (opcional, solo el front)
+// Son las mismas reglas que ya aplica ControlDeAcceso a la API REST.
+
+syntax = "proto3";
+
+package donatrack.notificaciones.v1;
+
+option java_multiple_files = true;
+option java_package = "ar.utn.donatrack.notificaciones.grpc.generado";
+option java_outer_classname = "NotificacionesProto";
+
+service ServicioNotificaciones {
+  // Envía una notificación por el medio pedido y devuelve cómo quedó (ENVIADA o FALLIDA).
+  rpc Enviar (EnviarRequest) returns (EnviarResponse);
+
+  // Flujo de actualizaciones en tiempo real: cada notificación que se procesa y que
+  // le corresponde a quien se suscribe se envía por acá apenas queda registrada.
+  rpc Suscribir (SuscripcionRequest) returns (stream ActualizacionNotificacion);
+}
+
+enum EstadoEnvio {
+  ESTADO_NO_ESPECIFICADO = 0;
+  ESTADO_PENDIENTE = 1;
+  ESTADO_ENVIADA = 2;
+  ESTADO_FALLIDA = 3;
+}
+
+message EnviarRequest {
+  string destinatario = 1;
+  string mensaje = 2;
+  // EMAIL, SMS, WHATSAPP o DISCORD (el mismo String que usa la API REST).
+  string medio = 3;
+  // Opcional: qué disparó la notificación (por ejemplo MISION_CUMPLIDA).
+  string evento = 4;
+}
+
+message EnviarResponse {
+  string id = 1;
+  EstadoEnvio estado = 2;
+  // Solo si estado = ESTADO_FALLIDA.
+  string motivo_fallo = 3;
+}
+
+message SuscripcionRequest {
+  // Destinatarios a seguir. Vacío: los míos (la persona) o todos (la administración).
+  repeated string destinatarios = 1;
+}
+
+message ActualizacionNotificacion {
+  string id = 1;
+  string destinatario = 2;
+  string medio = 3;
+  EstadoEnvio estado = 4;
+  string evento = 5;
+  string motivo_fallo = 6;
+  // Fecha de creación en ISO-8601.
+  string fecha = 7;
+}

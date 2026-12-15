@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import lombok.Getter;
 import lombok.experimental.SuperBuilder;
 
+import java.math.BigDecimal;
 import java.util.UUID;
 
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "tipo")
@@ -20,7 +21,12 @@ public abstract class NecesidadResponseDTO {
     private final String nombre;
     private final String descripcion;
     private final String subcategoria;
-    private final int cantidadObjetivo;
-    private final int cantidadRecibida;
+    /** Categoría deducida de la subcategoría (ver GET /publico/categorias): ALIMENTOS, ROPA, OTROS… */
+    private final String categoria;
+    /** Si la subcategoría la escribió la entidad con "Otro" y espera la decisión de la administración. */
+    private final boolean subcategoriaPropuesta;
+    private final BigDecimal cantidadObjetivo;
+    private final String unidad;
+    private final BigDecimal cantidadRecibida;
     private final boolean satisfecha;
 }

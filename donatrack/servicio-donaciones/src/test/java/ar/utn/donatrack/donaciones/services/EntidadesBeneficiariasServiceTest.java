@@ -36,6 +36,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +72,9 @@ class EntidadesBeneficiariasServiceTest {
     @Mock
     private RepositorioDonaciones donaciones;
 
+    @Mock
+    private CatalogoSubcategoriasService catalogo;
+
     private EntidadesBeneficiariasService servicio;
 
     private EntidadBeneficiaria entidad;
@@ -82,7 +86,7 @@ class EntidadesBeneficiariasServiceTest {
         EntidadesBeneficiariasValidator validador = new EntidadesBeneficiariasValidator(repositorio);
 
         servicio = new EntidadesBeneficiariasService(repositorio, donaciones, validador, mapper,
-                MappersDePrueba.DIRECCIONES, MappersDePrueba.CONTACTOS, MappersDePrueba.REPRESENTANTES);
+                MappersDePrueba.DIRECCIONES, MappersDePrueba.CONTACTOS, MappersDePrueba.REPRESENTANTES, catalogo);
 
         entidad = EntidadBeneficiaria.builder()
                 .id(UUID.randomUUID())
@@ -106,7 +110,7 @@ class EntidadesBeneficiariasServiceTest {
         return NecesidadExtraordinariaRequestDTO.builder()
                 .nombre(nombre)
                 .descripcion("Descripción de " + nombre)
-                .cantidadObjetivo(objetivo)
+                .cantidadObjetivo(BigDecimal.valueOf(objetivo))
                 .build();
     }
 
@@ -114,7 +118,7 @@ class EntidadesBeneficiariasServiceTest {
         return NecesidadRecurrenteRequestDTO.builder()
                 .nombre(nombre)
                 .descripcion("Descripción de " + nombre)
-                .cantidadObjetivo(objetivo)
+                .cantidadObjetivo(BigDecimal.valueOf(objetivo))
                 .periodo(periodo)
                 .build();
     }
@@ -123,7 +127,7 @@ class EntidadesBeneficiariasServiceTest {
     private Necesidad necesidadYaCargada(String nombre) {
         NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
         necesidad.setNombre(nombre);
-        necesidad.setCantidadObjetivo(100);
+        necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
         campania.agregarNecesidad(necesidad);
         return necesidad;
     }
@@ -156,11 +160,27 @@ class EntidadesBeneficiariasServiceTest {
             SolicitudPagina pagina = new SolicitudPagina(0, 20);
             when(repositorio.buscar(pagina)).thenReturn(new Pagina<>(List.of(entidad), 0, 20, 1));
 
-            PaginaResponseDTO<EntidadBeneficiariaResponseDTO> respuesta = servicio.obtenerEntidades(pagina);
+            PaginaResponseDTO<EntidadBeneficiariaResponseDTO> respuesta = servicio.obtenerEntidades(null, pagina);
 
             assertThat(respuesta.getContenido()).extracting(EntidadBeneficiariaResponseDTO::getId)
                     .containsExactly(entidad.getId());
             assertThat(respuesta.getTotalElementos()).isEqualTo(1);
+            verify(repositorio, never()).buscarPorEmail(any(), any());
+        }
+
+        @Test
+        @DisplayName("obtenerEntidades() con email busca solo las entidades que lo tienen como contacto o representante")
+        void obtenerEntidadesPorEmail() {
+            SolicitudPagina pagina = new SolicitudPagina(0, 20);
+            when(repositorio.buscarPorEmail("contacto@comedor.org", pagina))
+                    .thenReturn(new Pagina<>(List.of(entidad), 0, 20, 1));
+
+            PaginaResponseDTO<EntidadBeneficiariaResponseDTO> respuesta =
+                    servicio.obtenerEntidades("contacto@comedor.org", pagina);
+
+            assertThat(respuesta.getContenido()).extracting(EntidadBeneficiariaResponseDTO::getId)
+                    .containsExactly(entidad.getId());
+            verify(repositorio, never()).buscar(any());
         }
 
         @Test
@@ -347,7 +367,7 @@ class EntidadesBeneficiariasServiceTest {
                     dtoExtraordinaria("Arroz integral", 250));
 
             assertThat(necesidad.getNombre()).isEqualTo("Arroz integral");
-            assertThat(necesidad.getCantidadObjetivo()).isEqualTo(250);
+            assertThat(necesidad.getCantidadObjetivo()).isEqualByComparingTo("250");
             verify(repositorio).guardar(entidad);
         }
 
@@ -357,13 +377,13 @@ class EntidadesBeneficiariasServiceTest {
             // Si una edición del catálogo borrara lo recibido, se perdería el
             // avance real de la necesidad.
             Necesidad necesidad = necesidadYaCargada("Arroz");
-            necesidad.recibir(40, FechaHoraArgentina.hoy());
+            necesidad.recibir(BigDecimal.valueOf(40), FechaHoraArgentina.hoy());
             when(repositorio.buscarPorId(entidad.getId())).thenReturn(Optional.of(entidad));
 
             servicio.actualizarNecesidad(entidad.getId(), campania.getIdCampania(), necesidad.getId(),
                     dtoExtraordinaria("Arroz", 300));
 
-            assertThat(necesidad.getCantidadRecibida()).isEqualTo(40);
+            assertThat(necesidad.getCantidadRecibida()).isEqualByComparingTo("40");
         }
 
         @Test
@@ -371,7 +391,7 @@ class EntidadesBeneficiariasServiceTest {
         void actualizaPeriodicidadSinReiniciarPeriodo() {
             NecesidadRecurrente recurrente = new NecesidadRecurrente();
             recurrente.setNombre("Fideos");
-            recurrente.setCantidadObjetivo(100);
+            recurrente.setCantidadObjetivo(BigDecimal.valueOf(100));
             recurrente.setPeriodo(Periodicidad.SEMANAL);
             LocalDate inicioOriginal = LocalDate.now().minusDays(3);
             recurrente.setFechaInicioPeriodo(inicioOriginal);
@@ -405,7 +425,7 @@ class EntidadesBeneficiariasServiceTest {
         void rechazaCambioDeTipoInverso() {
             NecesidadRecurrente recurrente = new NecesidadRecurrente();
             recurrente.setNombre("Fideos");
-            recurrente.setCantidadObjetivo(100);
+            recurrente.setCantidadObjetivo(BigDecimal.valueOf(100));
             recurrente.setPeriodo(Periodicidad.SEMANAL);
             campania.agregarNecesidad(recurrente);
             when(repositorio.buscarPorId(entidad.getId())).thenReturn(Optional.of(entidad));

@@ -3,6 +3,8 @@ package ar.utn.donatrack.donaciones.services;
 import ar.utn.donatrack.donaciones.dtos.request.AsignacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.CambioEstadoRequestDTO;
+import ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO;
+import ar.utn.donatrack.donaciones.dtos.request.DivisionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.response.DonacionResponseDTO;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioDonaciones;
 import ar.utn.donatrack.donaciones.mappers.DonacionMapper;
@@ -15,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -34,6 +37,7 @@ public class DonacionComandosService {
     private final DonacionMapper mapper;
     private final DonacionesValidator validador;
     private final EntidadesBeneficiariasValidator entidadesValidator;
+    private final CatalogoSubcategoriasService catalogo;
 
     /**
      * Cambio de estado manual. Lo que depende del cambio lo hacen los oyentes de
@@ -47,10 +51,40 @@ public class DonacionComandosService {
         repositorio.guardar(donacion);
     }
 
+    /**
+     * Entrega 6: separa parte de una donación en depósito en una donación nueva,
+     * para repartirla entre varias entidades (ver Donacion.dividir). Las dos
+     * quedan en depósito y cada una se asigna por su lado.
+     */
+    public DonacionResponseDTO dividir(UUID id, DivisionRequestDTO dto) {
+        Donacion donacion = validador.validarYObtenerDonacion(id);
+        Donacion parte = donacion.dividir(dto.cantidades());
+        repositorio.guardar(donacion);
+        repositorio.guardar(parte);
+        return mapper.toDTO(parte);
+    }
+
     /** Corrige un bien puntual de la donación (ver Donacion.reemplazarBien para las reglas). */
     public DonacionResponseDTO modificarBien(UUID id, UUID idBien, BienRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
+        // Antes de armar el bien: si su subcategoría se unificó con otra, ya va con esa.
+        catalogo.registrarBienes(List.of(dto), donacion.getSubcategoria());
         donacion.reemplazarBien(idBien, mapper.toBien(dto));
+        repositorio.guardar(donacion);
+        return mapper.toDTO(donacion);
+    }
+
+    /**
+     * Entrega 7: corrige los datos de una donación en depósito, incluso la
+     * subcategoría (ver Donacion.corregirDatos). Al guardar, el oyente de la
+     * corrección saca de la bandeja las candidatas calculadas con los datos viejos.
+     */
+    public DonacionResponseDTO corregirDatos(UUID id, CorreccionDonacionRequestDTO dto) {
+        Donacion donacion = validador.validarYObtenerDonacion(id);
+        // Si se corrigió a una subcategoría que no está (con "Otro"), queda propuesta, o en la
+        // lista si corrige la administración. La que ya tenía no se vuelve a evaluar.
+        catalogo.registrarBienes(dto.getBienes(), donacion.getSubcategoria());
+        donacion.corregirDatos(dto.getBienes().stream().map(mapper::toBien).toList(), dto.getMotivo());
         repositorio.guardar(donacion);
         return mapper.toDTO(donacion);
     }
@@ -62,6 +96,7 @@ public class DonacionComandosService {
      */
     public void modificarUnicoBien(UUID id, BienRequestDTO dto) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
+        catalogo.registrarBienes(List.of(dto), donacion.getSubcategoria());
         donacion.reemplazarUnicoBien(mapper.toBien(dto));
         repositorio.guardar(donacion);
     }
@@ -81,11 +116,11 @@ public class DonacionComandosService {
     /**
      * Baja lógica: la donación queda guardada con su historial y desaparece de las
      * consultas. Al guardarla se descuenta su recepción, y su ranking sale de la
-     * bandeja por el evento de baja.
+     * bandeja por el evento de baja. Entrega 7: con motivo obligatorio.
      */
-    public void eliminar(UUID id) {
+    public void darDeBaja(UUID id, String motivo) {
         Donacion donacion = validador.validarYObtenerDonacion(id);
-        donacion.darDeBaja();
+        donacion.darDeBaja(motivo);
         repositorio.guardar(donacion);
     }
 }

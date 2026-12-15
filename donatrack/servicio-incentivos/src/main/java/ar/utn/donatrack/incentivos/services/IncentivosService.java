@@ -1,6 +1,9 @@
 package ar.utn.donatrack.incentivos.services;
 
 import ar.utn.donatrack.incentivos.client.N8nWebhookClient;
+import ar.utn.donatrack.incentivos.observabilidad.EventoIncentivo;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import ar.utn.donatrack.incentivos.client.NotificacionClient;
 import ar.utn.donatrack.incentivos.models.DonacionRegistrada;
 import ar.utn.donatrack.incentivos.models.Donante;
@@ -9,19 +12,35 @@ import ar.utn.donatrack.incentivos.models.categoriasdonante.Colaborador;
 import ar.utn.donatrack.incentivos.models.categoriasdonante.CategoriaDonante;
 import ar.utn.donatrack.incentivos.models.insignias.InsigniaObtenida;
 import ar.utn.donatrack.incentivos.models.misiones.Mision;
-import ar.utn.donatrack.incentivos.models.misiones.Racha;
 import ar.utn.donatrack.incentivos.interfaces.services.IncentivosServiceInterface;
 import ar.utn.donatrack.incentivos.repositories.IncentivosRepository;
 import ar.utn.donatrack.incentivos.validations.IncentivosValidator;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class IncentivosService implements IncentivosServiceInterface {
+    private ApplicationEventPublisher eventos = evento -> {};
+
+    @Autowired
+    public void configurarEventos(ApplicationEventPublisher eventos) {
+        this.eventos = eventos;
+    }
+
+    private void registrarLogro(EventoIncentivo.Tipo tipo) {
+        eventos.publishEvent(new EventoIncentivo(tipo));
+    }
+
 
     private final IncentivosRepository repositorio;
     private final NotificacionClient notificacionClient;
@@ -42,7 +61,7 @@ public class IncentivosService implements IncentivosServiceInterface {
         }
         sincronizarMisionesDeCategoria(perfil.getCategoria());
         if (perfil.getProgresoMision().getMisionActual() == null) {
-            asignarPrimeraMisionDeCategoria(perfil);
+            inicializarMisionPendiente(perfil);
         }
         revisarPerdidaMision(perfil);
         repositorio.guardarPerfil(perfil);
@@ -55,7 +74,21 @@ public class IncentivosService implements IncentivosServiceInterface {
     }
 
     public List<InsigniaObtenida> obtenerInsignias(UUID donanteId) {
-        return obtenerPerfil(donanteId).getInsigniasObtenidas();
+        return obtenerPerfil(donanteId).insigniasSinRepetir();
+    }
+
+    @Transactional
+    public void cambiarVisibilidadInsignia(UUID donanteId, Long insigniaId, boolean visible) {
+        Donante perfil = repositorio.buscarPerfil(donanteId)
+                .filter(candidato -> candidato.getInsigniasObtenidas().stream()
+                        .anyMatch(obtenida -> insigniaId.equals(obtenida.getId())))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No encontramos esa insignia."));
+        perfil.cambiarVisibilidadInsignia(insigniaId, visible);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<Donante> buscarPerfilParaMostrar(UUID donanteId) {
+        return repositorio.buscarPerfil(donanteId);
     }
 
     public RankingMensual obtenerRankingMensualActual() {
@@ -75,11 +108,31 @@ public class IncentivosService implements IncentivosServiceInterface {
         });
     }
 
+    @Transactional
     public void procesarDonacion(UUID donanteId, DonacionRegistrada donacion, String destinatario, String medio) {
         validator.validarCategoriasDonadas(donacion.getCategorias().stream().toList());
         registrarDonacionYVerificarMision(donanteId, donacion, destinatario, medio);
     }
 
+    @Transactional
+    public void actualizarNombreVisible(UUID donanteId, String nombreVisible) {
+        if (nombreVisible == null || nombreVisible.isBlank()) {
+            return;
+        }
+        String nombre = nombreVisible.strip();
+        nombre = nombre.substring(0, Math.min(150, nombre.length()));
+        Donante perfil = repositorio.obtenerOCrearPerfil(donanteId);
+        if (!nombre.equals(perfil.getNombreVisible())) {
+            perfil.setNombreVisible(nombre);
+            repositorio.guardarPerfil(perfil);
+        }
+    }
+
+    public Map<UUID, String> nombresVisibles(Collection<UUID> donanteIds) {
+        return repositorio.nombresVisibles(donanteIds);
+    }
+
+    @Transactional
     public void procesarDonacionExitosa(UUID donanteId, DonacionRegistrada donacion, String destinatario, String medio) {
         registrarDonacionYVerificarMision(donanteId, donacion, destinatario, medio);
     }
@@ -87,21 +140,26 @@ public class IncentivosService implements IncentivosServiceInterface {
     private void registrarDonacionYVerificarMision(UUID donanteId, DonacionRegistrada donacion, String destinatario, String medio) {
         Donante perfil = obtenerPerfil(donanteId);
         perfil.registrarDonacion(donacion);
+        perfil.getProgresoMision().registrarActividad(donacion);
         verificarMisionActiva(perfil, destinatario, medio);
         repositorio.guardarPerfil(perfil);
     }
 
     private void verificarMisionActiva(Donante perfil, String destinatario, String medio) {
         Mision activa = perfil.getProgresoMision().getMisionActual();
-        if (activa == null || !perfil.getProgresoMision().completadaPor(perfil)) {
+        if (activa == null || !perfil.getProgresoMision().completada(LocalDate.now())) {
             return;
         }
 
-        InsigniaObtenida nueva = activa.otorgarInsignia();
-        perfil.agregarInsignia(nueva);
-        if (destinatario != null && medio != null) {
-            notificacionClient.enviarNotificacion(destinatario, "Mision cumplida: " + activa.getNombre(), medio, "MISION_CUMPLIDA");
-            n8nWebhookClient.notificarInsigniaObtenida(perfil.getId(), nueva, destinatario);
+        registrarLogro(EventoIncentivo.Tipo.MISION_COMPLETADA);
+        if (!perfil.tieneInsignia(activa.getInsignia())) {
+            InsigniaObtenida nueva = activa.otorgarInsignia();
+            perfil.agregarInsignia(nueva);
+            registrarLogro(EventoIncentivo.Tipo.INSIGNIA_OTORGADA);
+            if (destinatario != null && medio != null) {
+                notificacionClient.enviarNotificacion(destinatario, "Mision cumplida: " + activa.getNombre(), medio, "MISION_CUMPLIDA");
+                n8nWebhookClient.notificarInsigniaObtenida(perfil.getId(), nueva, destinatario);
+            }
         }
 
         avanzarMision(perfil, activa, destinatario, medio);
@@ -109,13 +167,14 @@ public class IncentivosService implements IncentivosServiceInterface {
 
     private void avanzarMision(Donante perfil, Mision activa, String destinatario, String medio) {
         sincronizarMisionesDeCategoria(perfil.getCategoria());
-        Mision siguienteMision = perfil.getCategoria().siguienteMision(activa);
+        Mision siguienteMision = siguienteSinInsignia(perfil, activa);
         if (siguienteMision != null) {
             perfil.cambiarMisionActual(siguienteMision);
             return;
         }
 
         if (perfil.subirCategoria()) {
+            registrarLogro(EventoIncentivo.Tipo.CATEGORIA_CAMBIADA);
             sincronizarMisionesDeCategoria(perfil.getCategoria());
             asignarPrimeraMisionDeCategoria(perfil);
             if (destinatario != null && medio != null) {
@@ -127,6 +186,15 @@ public class IncentivosService implements IncentivosServiceInterface {
         perfil.cambiarMisionActual(null);
     }
 
+    /** Saltea copias de una misión cuya insignia el donante ya tiene. */
+    private Mision siguienteSinInsignia(Donante perfil, Mision desde) {
+        Mision siguiente = perfil.getCategoria().siguienteMision(desde);
+        while (siguiente != null && perfil.tieneInsignia(siguiente.getInsignia())) {
+            siguiente = perfil.getCategoria().siguienteMision(siguiente);
+        }
+        return siguiente;
+    }
+
     private void asignarPrimeraMisionDeCategoria(Donante perfil) {
         sincronizarMisionesDeCategoria(perfil.getCategoria());
         Mision primeraMision = perfil.getCategoria().primeraMision();
@@ -135,10 +203,16 @@ public class IncentivosService implements IncentivosServiceInterface {
     }
 
     private void revisarPerdidaMision(Donante perfil) {
-        if (perfil.getProgresoMision().getMisionActual() instanceof Racha racha
-                && racha.perdioProgreso(perfil, LocalDate.now())) {
-            asignarPrimeraMisionDeCategoria(perfil);
-        }
+        perfil.getProgresoMision().reiniciarRachaVencida(LocalDate.now());
+    }
+
+    private void inicializarMisionPendiente(Donante perfil) {
+        List<Mision> misiones = perfil.getCategoria().getMisiones();
+        validator.validarMisionesDisponibles(misiones, perfil.getCategoria());
+        misiones.stream()
+                .filter(mision -> !perfil.completoMision(mision))
+                .findFirst()
+                .ifPresent(perfil::cambiarMisionActual);
     }
 
     private void asignarCategoria(Donante perfil, CategoriaDonante categoria) {

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -38,6 +39,7 @@ class MigracionDeDatosTest {
     private final UUID bien = UUID.randomUUID();
     private final UUID comedor = UUID.randomUUID();
     private final UUID escuela = UUID.randomUUID();
+    private final UUID necesidad = UUID.randomUUID();
 
     /** Una base vacía para cada test: en H2, una base en memoria nueva. */
     protected String baseVacia() throws SQLException {
@@ -112,6 +114,10 @@ class MigracionDeDatosTest {
                     + "subcategoria_tipo_normalizado) values (?, 'GENERICO', ?, 2, 'Azúcar  Común', 'azúcar  común')",
                     bien, donacion);
 
+            // Una necesidad con cantidades enteras, como eran antes de la V8.
+            ejecutar(c, "insert into necesidad (id, nombre, cantidad_objetivo, cantidad_recibida) values (?, 'Azúcar', 40, 15)",
+                    necesidad);
+
             // Bandeja de candidatos con las tres tablas de rankings.
             ejecutar(c, "insert into ranking_precalculado (id_donacion) values (?)", donacion);
             ejecutar(c, "insert into ranking_semantico (id_donacion, posicion, id_entidad, puntaje) values (?, 0, ?, 3.0)",
@@ -162,6 +168,25 @@ class MigracionDeDatosTest {
     void documentos() throws SQLException {
         assertThat(consultar("select tipo_documento, numero_documento from persona_donante"))
                 .containsExactly(List.of("DNI", "28456905"));
+    }
+
+    @Test
+    @DisplayName("V8: las cantidades enteras pasan a decimales sin perder nada, y desde ahí se pueden guardar 4,5 kg")
+    void cantidadesConDecimales() throws SQLException {
+        assertThat((BigDecimal) consultar("select cantidad from bien").getFirst().getFirst())
+                .isEqualByComparingTo("2");
+        List<Object> necesidadMigrada = consultar("select cantidad_objetivo, cantidad_recibida from necesidad").getFirst();
+        assertThat((BigDecimal) necesidadMigrada.get(0)).isEqualByComparingTo("40");
+        assertThat((BigDecimal) necesidadMigrada.get(1)).isEqualByComparingTo("15");
+
+        try (Connection c = conexion()) {
+            ejecutar(c, "update bien set cantidad = ? where id = ?", new BigDecimal("4.5"), bien);
+            ejecutar(c, "update necesidad set cantidad_objetivo = ? where id = ?", new BigDecimal("12.25"), necesidad);
+        }
+        assertThat((BigDecimal) consultar("select cantidad from bien").getFirst().getFirst())
+                .isEqualByComparingTo("4.5");
+        assertThat((BigDecimal) consultar("select cantidad_objetivo from necesidad").getFirst().getFirst())
+                .isEqualByComparingTo("12.25");
     }
 
     @Test

@@ -4,8 +4,10 @@ import ar.utn.donatrack.donaciones.services.SegmentadorDonacionesService;
 import ar.utn.donatrack.donaciones.services.DonacionComandosService;
 import ar.utn.donatrack.donaciones.services.DonacionConsultasService;
 import ar.utn.donatrack.donaciones.dtos.request.AsignacionRequestDTO;
+import ar.utn.donatrack.donaciones.dtos.request.BajaDonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.BienRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.CambioEstadoRequestDTO;
+import ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.DonacionRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.request.EnvioLogisticaRequestDTO;
 import ar.utn.donatrack.donaciones.dtos.response.CandidatosAsignacionResponseDTO;
@@ -13,6 +15,7 @@ import ar.utn.donatrack.donaciones.dtos.response.CandidatosPendientesResponseDTO
 import ar.utn.donatrack.donaciones.dtos.response.DonacionResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.EnvioLogisticaResponseDTO;
 import ar.utn.donatrack.donaciones.dtos.response.PaginaResponseDTO;
+import ar.utn.donatrack.donaciones.seguridad.ControlDeAcceso;
 import ar.utn.donatrack.donaciones.util.FiltroDonaciones;
 import ar.utn.donatrack.donaciones.services.PlanificacionEntregasService;
 import ar.utn.donatrack.donaciones.util.SolicitudPagina;
@@ -25,6 +28,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
@@ -39,6 +43,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -46,18 +51,22 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @RequestMapping("/donaciones")
 @Validated
-@Tag(name = "Donaciones", description = "Registro, consulta, cambios de estado y asignación de donaciones a entidades beneficiarias")
+@Tag(name = "Donaciones", description = "Registro, consulta, cambios de estado y asignación de donaciones a entidades "
+        + "beneficiarias. Una persona donante registra y ve solo sus donaciones; una entidad ve solo las asignadas a "
+        + "ella. Cambios de estado, asignación (requisito 17), despacho, bienes y bajas: solo la administración.")
 public class DonacionesController {
 
     private final DonacionConsultasService consultas;
     private final DonacionComandosService comandos;
     private final SegmentadorDonacionesService segmentadorDonacionesService;
     private final PlanificacionEntregasService planificacionEntregasService;
+    private final ControlDeAcceso acceso;
 
     @Operation(
             summary = "Listar donaciones (paginado)",
             description = "Devuelve una página de donaciones, de la más nueva a la más vieja, con filtros opcionales "
-                    + "por estado, persona donante, subcategoría, entidad beneficiaria y bienes vencidos. Las páginas empiezan en 0; "
+                    + "por estado, persona donante, una o más subcategorías, una o más categorías, entidad beneficiaria, bienes vencidos y "
+                    + "rango de fechas de donación (desde/hasta, ambos incluidos). Las páginas empiezan en 1; "
                     + "el tamaño por defecto es " + SolicitudPagina.TAMANIO_POR_DEFECTO
                     + " y el máximo " + SolicitudPagina.TAMANIO_MAXIMO + ".",
             responses = {
@@ -71,20 +80,31 @@ public class DonacionesController {
             @RequestParam(required = false) String estado,
             @Parameter(description = "ID de la persona donante")
             @RequestParam(required = false) UUID idDonante,
-            @Parameter(description = "Subcategoría de los bienes", example = "Fideos secos")
-            @RequestParam(required = false) String subcategoria,
+            @Parameter(description = "Subcategoría de los bienes. Se puede repetir para traer las de varias "
+                    + "(subcategoria=Arroz&subcategoria=Fideos secos)", example = "Fideos secos")
+            @RequestParam(required = false) List<String> subcategoria,
+            @Parameter(description = "Categoría (ALIMENTOS, BEBIDAS, ROPA, UTILES_ESCOLARES, HIGIENE, JUGUETES, "
+                    + "MUEBLES u OTROS; ver GET /publico/categorias). Se puede repetir para traer las de varias",
+                    example = "ALIMENTOS")
+            @RequestParam(required = false) List<String> categoria,
             @Parameter(description = "ID de la entidad beneficiaria a la que fueron asignadas")
             @RequestParam(required = false) UUID idEntidad,
             @Parameter(description = "true: solo las que tienen algún perecedero ya vencido (para pasarlas a VENCIDA)")
             @RequestParam(required = false) Boolean vencidas,
-            @Parameter(description = "Número de página, desde 0", example = "0")
+            @Parameter(description = "Solo las hechas ese día o después (AAAA-MM-DD)", example = "2026-10-10")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @Parameter(description = "Solo las hechas ese día o antes (AAAA-MM-DD)", example = "2026-11-10")
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @Parameter(description = "Número de página, desde 1", example = "1")
             @RequestParam(required = false) Integer page,
             @Parameter(description = "Elementos por página (1 a 100)", example = "20")
             @RequestParam(required = false) Integer size
     ) {
         FiltroDonaciones filtro = new FiltroDonaciones(estado, idDonante, subcategoria, idEntidad,
-                Boolean.TRUE.equals(vencidas));
-        return ResponseEntity.ok(consultas.obtenerDonaciones(filtro, SolicitudPagina.de(page, size)));
+                Boolean.TRUE.equals(vencidas), desde, hasta, FiltroDonaciones.categorias(categoria));
+        // Una persona donante ve solo las suyas y una entidad solo las asignadas a ella.
+        FiltroDonaciones permitido = acceso.limitarAlUsuario(filtro);
+        return ResponseEntity.ok(consultas.obtenerDonaciones(permitido, SolicitudPagina.de(page, size)));
     }
 
     @Operation(
@@ -93,6 +113,7 @@ public class DonacionesController {
             responses = {
                     @ApiResponse(responseCode = "200", description = "Donación encontrada",
                             content = @Content(schema = @Schema(implementation = DonacionResponseDTO.class))),
+                    @ApiResponse(responseCode = "403", description = "La donación no es de quien consulta ni está asignada a su entidad"),
                     @ApiResponse(responseCode = "404", description = "Donación no encontrada")
             }
     )
@@ -100,7 +121,9 @@ public class DonacionesController {
     public ResponseEntity<DonacionResponseDTO> obtenerDonacion(
             @Parameter(description = "ID de la donación") @PathVariable UUID id
     ) {
-        return ResponseEntity.ok(consultas.obtenerPorId(id));
+        DonacionResponseDTO donacion = consultas.obtenerPorId(id);
+        acceso.exigirVerDonacion(donacion.getIdDonante(), donacion.getIdEntidadBeneficiaria());
+        return ResponseEntity.ok(donacion);
     }
 
     @Operation(
@@ -110,6 +133,7 @@ public class DonacionesController {
                     @ApiResponse(responseCode = "201", description = "Donaciones segmentadas y creadas",
                             content = @Content(array = @ArraySchema(schema = @Schema(implementation = DonacionResponseDTO.class)))),
                     @ApiResponse(responseCode = "400", description = "Datos inválidos"),
+                    @ApiResponse(responseCode = "403", description = "Una persona donante quiere registrar a nombre de otra"),
                     @ApiResponse(responseCode = "404", description = "Persona donante no encontrada"),
                     @ApiResponse(responseCode = "422", description = "La persona donante está BLOQUEADA")
             }
@@ -118,12 +142,16 @@ public class DonacionesController {
     public ResponseEntity<List<DonacionResponseDTO>> registrar(
             @RequestBody @Valid DonacionRequestDTO dto
     ) {
+        // La administración registra lo recibido en el depósito a nombre de cualquier donante (requisito 15).
+        acceso.exigirDonante(dto.getIdDonante());
         return ResponseEntity.status(HttpStatus.CREATED).body(segmentadorDonacionesService.registrar(dto));
     }
 
     @Operation(
             summary = "Cambiar el estado de una donación",
-            description = "Transiciona la donación al estado indicado, validando que la transición sea legal según el estado actual. Registra el cambio en el historial con el estado previo y el nombre de la transición.",
+            description = "Transiciona la donación al estado indicado, validando que la transición sea legal según el estado actual. Registra el cambio en el historial con el estado previo y el nombre de la transición. "
+                    + "Pedir EN_DEPOSITO para una donación que ya está en depósito no cambia nada (204). "
+                    + "Al volver al depósito, la donación deja de estar asignada y olvida el envío anterior (entidad, proveedor, seguimiento y ruta).",
             responses = {
                     @ApiResponse(responseCode = "204", description = "Estado actualizado"),
                     @ApiResponse(responseCode = "400", description = "Falta justificación para la transición"),
@@ -160,6 +188,29 @@ public class DonacionesController {
             @RequestBody @Valid BienRequestDTO dto
     ) {
         return ResponseEntity.ok(comandos.modificarBien(id, idBien, dto));
+    }
+
+    @Operation(
+            summary = "Corregir los datos de una donación en depósito",
+            description = "Entrega 7: reemplaza los bienes de la donación por los indicados, que pueden ser de otra "
+                    + "subcategoría (un Abrigo que en realidad son botellas de agua). Cada bien se valida como al "
+                    + "registrar la donación, y todos tienen que tener la misma subcategoría y el mismo vencimiento "
+                    + "o estado. El motivo es obligatorio y queda en el historial como \"Corrección de datos\", "
+                    + "con cómo estaba antes. Las candidatas calculadas con los datos viejos se descartan.",
+            responses = {
+                    @ApiResponse(responseCode = "200", description = "Datos corregidos; devuelve la donación",
+                            content = @Content(schema = @Schema(implementation = DonacionResponseDTO.class))),
+                    @ApiResponse(responseCode = "400", description = "Datos de algún bien inválidos o falta el motivo"),
+                    @ApiResponse(responseCode = "404", description = "Donación no encontrada"),
+                    @ApiResponse(responseCode = "422", description = "La donación ya salió del depósito o los bienes mezclan subcategorías, vencimientos o estados")
+            }
+    )
+    @PutMapping("/{id}/datos")
+    public ResponseEntity<DonacionResponseDTO> corregirDatos(
+            @Parameter(description = "ID de la donación") @PathVariable UUID id,
+            @RequestBody @Valid CorreccionDonacionRequestDTO dto
+    ) {
+        return ResponseEntity.ok(comandos.corregirDatos(id, dto));
     }
 
     @Operation(
@@ -211,6 +262,18 @@ public class DonacionesController {
     }
 
     @Operation(
+            summary = "Dividir una donación en depósito",
+            description = "Entrega 6: pasa la cantidad indicada de cada bien (por id de bien) a una donación nueva, "
+                    + "de la misma persona y en depósito, para repartirla entre varias entidades. Tiene que quedar "
+                    + "algo en las dos. Responde la donación nueva.")
+    @PostMapping("/{id}/division")
+    public ResponseEntity<DonacionResponseDTO> dividir(@PathVariable UUID id,
+                                                       @Valid @RequestBody ar.utn.donatrack.donaciones.dtos.request.DivisionRequestDTO dto) {
+        DonacionResponseDTO parte = comandos.dividir(id, dto);
+        return ResponseEntity.created(java.net.URI.create("/donaciones/" + parte.getId())).body(parte);
+    }
+
+    @Operation(
             summary = "Asignar la donación a una entidad beneficiaria",
             description = "Confirma la entidad beneficiaria destino elegida (a partir del ranking de candidatos) y transiciona la donación a ASIGNACION_REALIZADA.",
             responses = {
@@ -250,17 +313,40 @@ public class DonacionesController {
     @Operation(
             summary = "Dar de baja una donación",
             description = "Baja lógica: la donación queda guardada con su historial pero deja de aparecer en las "
-                    + "consultas. Si estaba asignada, deja de contar como recepción de la entidad.",
+                    + "consultas. Si estaba asignada, deja de contar como recepción de la entidad. "
+                    + "Entrega 7: el motivo es obligatorio y queda guardado con la donación.",
             responses = {
                     @ApiResponse(responseCode = "204", description = "Donación dada de baja"),
+                    @ApiResponse(responseCode = "400", description = "Falta el motivo"),
+                    @ApiResponse(responseCode = "404", description = "Donación no encontrada")
+            }
+    )
+    @PostMapping("/{id}/baja")
+    public ResponseEntity<Void> darDeBaja(
+            @Parameter(description = "ID de la donación") @PathVariable UUID id,
+            @RequestBody @Valid BajaDonacionRequestDTO dto
+    ) {
+        comandos.darDeBaja(id, dto.motivo());
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(
+            summary = "Dar de baja una donación (anterior)",
+            description = "Se mantiene por compatibilidad: usar POST /donaciones/{id}/baja, porque muchos clientes no "
+                    + "mandan cuerpo en un DELETE. Desde la Entrega 7 pide el motivo como parámetro (?motivo=...).",
+            deprecated = true,
+            responses = {
+                    @ApiResponse(responseCode = "204", description = "Donación dada de baja"),
+                    @ApiResponse(responseCode = "400", description = "Falta el motivo"),
                     @ApiResponse(responseCode = "404", description = "Donación no encontrada")
             }
     )
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> eliminarDonacion(
-            @Parameter(description = "ID de la donación") @PathVariable UUID id
+            @Parameter(description = "ID de la donación") @PathVariable UUID id,
+            @Parameter(description = "Por qué se da de baja") @RequestParam(required = false) String motivo
     ) {
-        comandos.eliminar(id);
+        comandos.darDeBaja(id, motivo);
         return ResponseEntity.noContent().build();
     }
 }

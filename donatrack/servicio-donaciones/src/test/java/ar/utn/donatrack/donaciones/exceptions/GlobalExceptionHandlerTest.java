@@ -44,6 +44,10 @@ class GlobalExceptionHandlerTest {
                 case "archivo" -> new MaxUploadSizeExceededException(1024);
                 case "estado-corrupto" -> new EstadoDesconocidoException("donación", "INVENTADO");
                 case "concurrencia" -> new ObjectOptimisticLockingFailureException(Object.class, UUID.randomUUID());
+                case "sin-transaccion" -> new org.springframework.transaction.CannotCreateTransactionException(
+                        "Could not open JDBC Connection for transaction");
+                case "sin-conexion" -> new org.springframework.jdbc.CannotGetJdbcConnectionException(
+                        "Failed to obtain JDBC Connection");
                 default -> new IllegalStateException("cualquier otra cosa");
             };
         }
@@ -86,6 +90,17 @@ class GlobalExceptionHandlerTest {
     @Test
     void servicioNoDisponibleResponde503() throws Exception {
         mockMvc.perform(get("/falla/no-disponible")).andExpect(status().isServiceUnavailable());
+    }
+
+    @Test
+    @DisplayName("Sin base de datos (no abre la transacción o no hay conexión) es un 503, no un 500")
+    void sinBaseResponde503() throws Exception {
+        for (String tipo : new String[] {"sin-transaccion", "sin-conexion"}) {
+            mockMvc.perform(get("/falla/" + tipo))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.message").value(
+                            org.hamcrest.Matchers.containsString("no puede acceder a sus datos")));
+        }
     }
 
     @Test

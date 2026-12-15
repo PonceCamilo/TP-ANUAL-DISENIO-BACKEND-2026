@@ -57,6 +57,10 @@ class IncentivosControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    // Entrega 6: los permisos se prueban en AccesoIncentivosHttpTest; acá, el contrato HTTP.
+    @MockitoBean
+    private ar.utn.donatrack.incentivos.seguridad.ControlDeAcceso acceso;
+
     @MockitoBean
     private IncentivosServiceInterface service;
 
@@ -79,6 +83,7 @@ class IncentivosControllerTest {
                     .andExpect(jsonPath("$.totalDonacionesHistoricas").value(0))
                     .andExpect(jsonPath("$.donacionesMesActual").value(0))
                     .andExpect(jsonPath("$.organizacionesAyudadas").value(0))
+                    .andExpect(jsonPath("$.organizacionesAyudadasMesActual").value(0))
                     .andExpect(jsonPath("$.posicionRanking").value(2));
         }
 

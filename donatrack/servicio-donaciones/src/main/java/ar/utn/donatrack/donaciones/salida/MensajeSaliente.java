@@ -72,11 +72,22 @@ public class MensajeSaliente implements Persistable<UUID> {
     @Column(name = "ultimo_error", length = LARGO_ERROR)
     private String ultimoError;
 
+    /**
+     * La traza del pedido que originó el aviso, en formato W3C (Entrega 7). Con ella
+     * el envío sigue la misma traza en Zipkin (TrazaDeSalida). Nula si no había.
+     */
+    @Column(name = "traceparent", length = 55)
+    private String traceparent;
+
     @Transient
     @Getter(AccessLevel.NONE)
     private boolean nuevo = true;
 
     public static MensajeSaliente nuevo(String destino, String payload, LocalDateTime ahora) {
+        return nuevo(destino, payload, ahora, null);
+    }
+
+    public static MensajeSaliente nuevo(String destino, String payload, LocalDateTime ahora, String traceparent) {
         MensajeSaliente mensaje = new MensajeSaliente();
         mensaje.id = UUID.randomUUID();
         mensaje.destino = destino;
@@ -84,6 +95,7 @@ public class MensajeSaliente implements Persistable<UUID> {
         mensaje.estado = EstadoMensaje.PENDIENTE;
         mensaje.creado = ahora;
         mensaje.proximoIntento = ahora;
+        mensaje.traceparent = traceparent;
         return mensaje;
     }
 

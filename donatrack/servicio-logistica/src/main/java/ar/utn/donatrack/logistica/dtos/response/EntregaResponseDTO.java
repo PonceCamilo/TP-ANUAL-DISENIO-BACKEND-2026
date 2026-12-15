@@ -16,6 +16,11 @@ import java.util.UUID;
 public class EntregaResponseDTO {
     private UUID id;
     private UUID idDonacion;
+    // Entrega 6: la entidad de la parada, para que solo ella vea y confirme la entrega.
+    private UUID idEntidadBeneficiaria;
+    // Entrega 6: a quién va y qué lleva.
+    private String nombreEntidad;
+    private String resumen;
     private UUID rutaId;
     private UUID camionId;
     private EstadoEntrega estado;
@@ -33,14 +38,18 @@ public class EntregaResponseDTO {
         return EntregaResponseDTO.builder()
                 .id(entrega.getId())
                 .idDonacion(entrega.getIdDonacion())
+                .idEntidadBeneficiaria(entrega.getParada() != null ? entrega.getParada().getIdEntidadBeneficiaria() : null)
+                .nombreEntidad(entrega.getParada() != null ? entrega.getParada().getNombreEntidad() : null)
+                .resumen(entrega.getResumen())
                 .rutaId(ruta != null ? ruta.getId() : null)
                 .camionId(camion != null ? camion.getId() : null)
                 .estado(entrega.getEstado())
                 // Copia: el DTO no comparte la lista mutable del documento.
-                .fotosComprobante(List.copyOf(entrega.getFotosComprobante()))
+                .fotosComprobante(entrega.getFotosComprobante() == null ? List.of() : List.copyOf(entrega.getFotosComprobante()))
                 .observacion(entrega.getObservacion())
                 .fechaEntrega(entrega.getFechaEntrega())
-                .historial(entrega.getHistorial().stream().map(CambioEstadoEntregaResponseDTO::desde).toList())
+                .historial(entrega.getHistorial() == null ? List.of()
+                        : entrega.getHistorial().stream().map(CambioEstadoEntregaResponseDTO::desde).toList())
                 .build();
     }
 }

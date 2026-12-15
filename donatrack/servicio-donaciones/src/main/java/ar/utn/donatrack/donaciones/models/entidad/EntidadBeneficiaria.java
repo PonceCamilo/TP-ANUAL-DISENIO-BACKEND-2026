@@ -23,6 +23,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -131,25 +132,28 @@ public class EntidadBeneficiaria extends EntidadPersistible {
      *
      * Las cantidades se toman tal como vienen en los bienes: la necesidad no tiene
      * unidad propia. Devuelve la cantidad imputada.
+     *
+     * Entrega 7: con decimales (4,5 kg se reparten 2,25 y 2,25 si a cada una le
+     * faltaba eso), con min y subtract de BigDecimal en lugar de enteros.
      */
-    public int recibirDonacion(Subcategoria subcategoria, int cantidad, LocalDate fecha) {
+    public BigDecimal recibirDonacion(Subcategoria subcategoria, BigDecimal cantidad, LocalDate fecha) {
         List<Necesidad> abiertas = necesidadesAbiertasCompatiblesCon(subcategoria, fecha);
-        if (abiertas.isEmpty() || cantidad <= 0) {
-            return 0;
+        if (abiertas.isEmpty() || cantidad == null || cantidad.signum() <= 0) {
+            return BigDecimal.ZERO;
         }
-        int restante = cantidad;
+        BigDecimal restante = cantidad;
         for (Necesidad necesidad : abiertas) {
-            int tomado = Math.min(restante, necesidad.faltanteAl(fecha));
+            BigDecimal tomado = restante.min(necesidad.faltanteAl(fecha));
             necesidad.recibir(tomado, fecha);
-            restante -= tomado;
+            restante = restante.subtract(tomado);
         }
-        if (restante > 0) {
+        if (restante.signum() > 0) {
             abiertas.getLast().recibir(restante, fecha);
         }
         return cantidad;
     }
 
-    public int recibirDonacion(Donacion donacion, LocalDate fecha) {
+    public BigDecimal recibirDonacion(Donacion donacion, LocalDate fecha) {
         return recibirDonacion(donacion.getSubcategoria(), donacion.cantidadTotal(), fecha);
     }
 

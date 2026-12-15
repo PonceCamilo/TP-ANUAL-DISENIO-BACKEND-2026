@@ -9,6 +9,7 @@ import ar.utn.donatrack.donaciones.models.entidad.necesidad.NecesidadExtraordina
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -38,7 +39,7 @@ class NecesidadesOyenteTest {
         campania.setFechaFin(LocalDate.of(2026, 3, 31));
         NecesidadExtraordinaria arroz = new NecesidadExtraordinaria();
         arroz.setNombre("Arroz para el comedor");
-        arroz.setCantidadObjetivo(100);
+        arroz.setCantidadObjetivo(BigDecimal.valueOf(100));
         campania.agregarNecesidad(arroz);
         EntidadBeneficiaria entidad = EntidadBeneficiaria.builder().id(UUID.randomUUID()).razonSocial("Comedor")
                 .campanias(new ArrayList<>()).build();
@@ -46,9 +47,9 @@ class NecesidadesOyenteTest {
         when(entidades.buscarPorId(entidad.getId())).thenReturn(Optional.of(entidad));
 
         oyente.alEntregarse(new DonacionEntregada(UUID.randomUUID(), UUID.randomUUID(), entidad.getId(),
-                new Subcategoria("arroz"), 30, LocalDateTime.of(2026, 3, 15, 14, 30)));
+                new Subcategoria("arroz"), BigDecimal.valueOf(30), LocalDateTime.of(2026, 3, 15, 14, 30)));
 
-        assertThat(arroz.getCantidadRecibida()).isEqualTo(30);
+        assertThat(arroz.getCantidadRecibida()).isEqualByComparingTo("30");
         verify(entidades).guardar(entidad);
     }
 
@@ -56,7 +57,7 @@ class NecesidadesOyenteTest {
     @DisplayName("Sin entidad asignada no hay a quién imputar")
     void sinEntidad() {
         oyente.alEntregarse(new DonacionEntregada(UUID.randomUUID(), UUID.randomUUID(), null,
-                new Subcategoria("arroz"), 30, LocalDateTime.of(2026, 3, 15, 14, 30)));
+                new Subcategoria("arroz"), BigDecimal.valueOf(30), LocalDateTime.of(2026, 3, 15, 14, 30)));
 
         verifyNoInteractions(entidades);
     }

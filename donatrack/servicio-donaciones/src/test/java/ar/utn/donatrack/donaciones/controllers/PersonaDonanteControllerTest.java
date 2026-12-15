@@ -1,5 +1,8 @@
 package ar.utn.donatrack.donaciones.controllers;
 
+import ar.utn.donatrack.donaciones.seguridad.SeguridadDePrueba;
+import org.springframework.context.annotation.Import;
+
 import ar.utn.donatrack.donaciones.services.PersonaDonanteService;
 import ar.utn.donatrack.donaciones.dtos.response.ImportacionResumenResponseDTO;
 import ar.utn.donatrack.donaciones.util.SolicitudPagina;
@@ -72,6 +75,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   - La importación masiva se expone como multipart/form-data.
  */
 @WebMvcTest(PersonaDonanteController.class)
+@Import(SeguridadDePrueba.class)
 @DisplayName("PersonaDonanteController - contrato HTTP de /donantes")
 class PersonaDonanteControllerTest {
 
@@ -141,7 +145,7 @@ class PersonaDonanteControllerTest {
         @Test
         @DisplayName("Devuelve 200 con la página de donantes y sus totales")
         void listaDonantes() throws Exception {
-            when(personaDonanteService.obtenerDonantes(isNull(), any()))
+            when(personaDonanteService.obtenerDonantes(isNull(), isNull(), any()))
                     .thenReturn(PaginaResponseDTO.desde(new Pagina<>(List.of(respuestaHumana()), 0, 20, 1)));
 
             mockMvc.perform(get("/donantes"))
@@ -150,19 +154,34 @@ class PersonaDonanteControllerTest {
                     .andExpect(jsonPath("$.contenido[0].estado").value("ACTIVO"))
                     .andExpect(jsonPath("$.totalElementos").value(1));
 
-            verify(personaDonanteService).obtenerDonantes(null, new SolicitudPagina(0, 20));
+            verify(personaDonanteService).obtenerDonantes(null, null, new SolicitudPagina(0, 20));
         }
 
         @Test
         @DisplayName("Pasa el filtro de estado y la página al service")
         void filtraPorEstado() throws Exception {
-            when(personaDonanteService.obtenerDonantes(any(), any()))
+            when(personaDonanteService.obtenerDonantes(any(), any(), any()))
                     .thenReturn(PaginaResponseDTO.desde(new Pagina<>(List.of(), 1, 10, 0)));
 
-            mockMvc.perform(get("/donantes").param("estado", "BLOQUEADO").param("page", "1").param("size", "10"))
+            mockMvc.perform(get("/donantes").param("estado", "BLOQUEADO").param("page", "2").param("size", "10"))
                     .andExpect(status().isOk());
 
-            verify(personaDonanteService).obtenerDonantes("BLOQUEADO", new SolicitudPagina(1, 10));
+            // La página 2 de la API llega al service como índice 1.
+            verify(personaDonanteService).obtenerDonantes("BLOQUEADO", null, new SolicitudPagina(1, 10));
+        }
+
+        @Test
+        @DisplayName("Pasa el filtro de email al service y responde con la misma forma de página")
+        void filtraPorEmail() throws Exception {
+            when(personaDonanteService.obtenerDonantes(any(), any(), any()))
+                    .thenReturn(PaginaResponseDTO.desde(new Pagina<>(List.of(respuestaHumana()), 0, 20, 1)));
+
+            mockMvc.perform(get("/donantes").param("email", "juan@example.com"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.contenido", org.hamcrest.Matchers.hasSize(1)))
+                    .andExpect(jsonPath("$.totalElementos").value(1));
+
+            verify(personaDonanteService).obtenerDonantes(null, "juan@example.com", new SolicitudPagina(0, 20));
         }
 
         @Test
@@ -204,7 +223,7 @@ class PersonaDonanteControllerTest {
         void altaOk() throws Exception {
             // El 201 con cuerpo evita que el cliente tenga que hacer un GET extra
             // solo para averiguar el id que le asignó el sistema.
-            when(personaDonanteService.registrar(any())).thenReturn(respuestaHumana());
+            when(personaDonanteService.registrarPorAdministracion(any())).thenReturn(respuestaHumana());
 
             mockMvc.perform(post("/donantes")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -218,7 +237,7 @@ class PersonaDonanteControllerTest {
         @Test
         @DisplayName("Devuelve 400 si el email tiene formato inválido")
         void emailInvalido() throws Exception {
-            when(personaDonanteService.registrar(any())).thenThrow(new EmailInvalidoException("mal"));
+            when(personaDonanteService.registrarPorAdministracion(any())).thenThrow(new EmailInvalidoException("mal"));
 
             mockMvc.perform(post("/donantes")
                             .contentType(MediaType.APPLICATION_JSON)
@@ -231,7 +250,7 @@ class PersonaDonanteControllerTest {
         void emailDuplicado() throws Exception {
             // 409 Conflict: el pedido es válido pero choca con el estado actual
             // del sistema (ya existe un donante con ese email).
-            when(personaDonanteService.registrar(any()))
+            when(personaDonanteService.registrarPorAdministracion(any()))
                     .thenThrow(new EmailYaRegistradoException("juan@example.com"));
 
             mockMvc.perform(post("/donantes")
@@ -245,7 +264,7 @@ class PersonaDonanteControllerTest {
         void emailDuplicadoEnLaBase() throws Exception {
             // Dos altas simultáneas pasan la validación previa: la segunda la
             // frena el UNIQUE de la columna, con el estado SQL de clave duplicada.
-            when(personaDonanteService.registrar(any()))
+            when(personaDonanteService.registrarPorAdministracion(any()))
                     .thenThrow(new DataIntegrityViolationException("duplicado",
                             new SQLException("unique violation", "23505")));
 
@@ -258,7 +277,7 @@ class PersonaDonanteControllerTest {
         @Test
         @DisplayName("Otra violación de integridad (no de unicidad) sigue siendo un 500")
         void otraViolacionDeIntegridad() throws Exception {
-            when(personaDonanteService.registrar(any()))
+            when(personaDonanteService.registrarPorAdministracion(any()))
                     .thenThrow(new DataIntegrityViolationException("not null",
                             new SQLException("null value", "23502")));
 
@@ -289,7 +308,7 @@ class PersonaDonanteControllerTest {
                             .content(objectMapper.writeValueAsString(Map.of("tipo", "HUMANA"))))
                     .andExpect(status().isBadRequest());
 
-            verify(personaDonanteService, never()).registrar(any());
+            verify(personaDonanteService, never()).registrarPorAdministracion(any());
         }
     }
 

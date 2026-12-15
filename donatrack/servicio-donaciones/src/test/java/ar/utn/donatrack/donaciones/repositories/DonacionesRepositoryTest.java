@@ -3,6 +3,7 @@ package ar.utn.donatrack.donaciones.repositories;
 import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
 import ar.utn.donatrack.donaciones.models.donacion.bien.BienPerecible;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.util.FiltroDonaciones;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
@@ -21,6 +22,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
+import java.math.BigDecimal;
 import java.util.stream.Stream;
 import java.util.ArrayList;
 import java.time.Clock;
@@ -83,7 +85,7 @@ class DonacionesRepositoryTest {
         return donacion(idDonante, subcategoria, fecha, BienGenerico.builder()
                 .subcategoria(new Subcategoria(subcategoria))
                 .descripcion(subcategoria)
-                .cantidad(1)
+                .cantidad(BigDecimal.valueOf(1))
                 .unidad("unidades")
                 .build());
     }
@@ -99,7 +101,7 @@ class DonacionesRepositoryTest {
 
     private static Bien perecible(String subcategoria, LocalDate vence) {
         return BienPerecible.builder().subcategoria(new Subcategoria(subcategoria))
-                .descripcion(subcategoria).cantidad(1).unidad("litros")
+                .descripcion(subcategoria).cantidad(BigDecimal.valueOf(1)).unidad("litros")
                 .fechaVencimiento(vence).build();
     }
 
@@ -203,6 +205,43 @@ class DonacionesRepositoryTest {
             Pagina<Donacion> pagina = repositorio.buscar(new FiltroDonaciones("  ", null, "  ", null, false), primeraPagina);
 
             assertThat(pagina.totalElementos()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("Filtra por rango de fechas incluyendo los dos días de los extremos")
+        void porRangoDeFechas() {
+            Donacion delDiaAnterior = donacion(ana, "Fideos", LocalDateTime.of(2026, 9, 30, 23, 59));
+            Donacion ultimoMinutoDelDia = donacion(ana, "Fideos", LocalDateTime.of(2026, 10, 2, 23, 59));
+            Donacion delDiaSiguiente = donacion(ana, "Fideos", LocalDateTime.of(2026, 10, 3, 0, 0));
+            persistirYLimpiar(List.of(delDiaAnterior, ultimoMinutoDelDia, delDiaSiguiente));
+
+            Pagina<Donacion> pagina = repositorio.buscar(new FiltroDonaciones(null, null, null, null, false,
+                    LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 2)), primeraPagina);
+
+            assertThat(ids(pagina)).containsExactly(ultimoMinutoDelDia.getId(),
+                    arrozDeBetoAsignado.getId(), ropaDeAna.getId(), arrozDeAna.getId());
+        }
+
+        @Test
+        @DisplayName("Con solo 'desde' trae las de ese día en adelante (las del último mes)")
+        void soloDesde() {
+            Donacion vieja = donacion(ana, "Fideos", base.minusMonths(2));
+            persistirYLimpiar(List.of(vieja));
+
+            Pagina<Donacion> pagina = repositorio.buscar(new FiltroDonaciones(null, null, null, null, false,
+                    base.toLocalDate().minusMonths(1), null), primeraPagina);
+
+            assertThat(pagina.totalElementos()).isEqualTo(3);
+            assertThat(ids(pagina)).doesNotContain(vieja.getId());
+        }
+
+        @Test
+        @DisplayName("El rango se combina con los demás filtros")
+        void rangoConOtrosFiltros() {
+            Pagina<Donacion> pagina = repositorio.buscar(new FiltroDonaciones(null, ana, null, null, false,
+                    null, base.toLocalDate()), primeraPagina);
+
+            assertThat(ids(pagina)).containsExactly(ropaDeAna.getId(), arrozDeAna.getId());
         }
 
         @Test
@@ -334,11 +373,36 @@ class DonacionesRepositoryTest {
             asignar(donacion, comedor, hoy);
 
             Donacion actual = repositorio.buscarPorId(donacion.getId()).orElseThrow();
-            actual.darDeBaja();
+            actual.darDeBaja("Llegó rota");
             repositorio.guardar(actual);
             jpa.flush();
             em.clear();
 
+            assertThat(recibidas(comedor)).isZero();
+        }
+
+        @Test
+        @DisplayName("Volver al depósito descuenta la recepción y la donación deja de figurar asignada a la entidad")
+        void volverAlDepositoDescuenta() {
+            Donacion donacion = guardadaEnDeposito();
+            asignar(donacion, comedor, hoy);
+
+            Donacion actual = repositorio.buscarPorId(donacion.getId()).orElseThrow();
+            actual.cambiarEstado("LISTA_PARA_ENTREGAR", "despachar", null);
+            actual.cambiarEstado("EN_TRASLADO", "inicio de ruta", null);
+            actual.cambiarEstado("ENTREGA_FALLIDA", "entrega fallida", "nadie en el domicilio");
+            actual.cambiarEstadoManualmente("EN_DEPOSITO", "La devolvió la administración");
+            repositorio.guardar(actual);
+            jpa.flush();
+            em.clear();
+
+            assertThat(recibidas(comedor)).isZero();
+            assertThat(repositorio.existenAsignadasA(comedor)).isFalse();
+            Donacion leida = repositorio.buscarPorId(donacion.getId()).orElseThrow();
+            assertThat(leida.getIdEntidadBeneficiaria()).isNull();
+            assertThat(leida.getFechaAsignacion()).isNull();
+            // La reconciliación nocturna llega al mismo número.
+            recepciones.reconciliar();
             assertThat(recibidas(comedor)).isZero();
         }
 
@@ -348,7 +412,7 @@ class DonacionesRepositoryTest {
             Donacion donacion = guardadaEnDeposito();
             asignar(donacion, comedor, hoy);
             Donacion actual = repositorio.buscarPorId(donacion.getId()).orElseThrow();
-            actual.darDeBaja();
+            actual.darDeBaja("Llegó rota");
             repositorio.guardar(actual);
             jpa.flush();
             em.clear();
@@ -463,6 +527,114 @@ class DonacionesRepositoryTest {
             assertThat(tercero).isEmpty();
             assertThat(Stream.concat(primero.stream(), segundo.stream()).map(Donacion::getId))
                     .containsExactlyInAnyOrderElementsOf(enDeposito.stream().map(Donacion::getId).toList());
+        }
+    }
+
+    @Nested
+    @DisplayName("Datos para la interfaz (Entrega 6)")
+    class DatosParaLaInterfaz {
+
+        private final LocalDateTime octubre = LocalDateTime.of(2026, 10, 15, 12, 0);
+
+        /** Recorre el camino real hasta ENTREGADA, con la fecha de entrega que informa logística. */
+        private Donacion entregadaEl(UUID idDonante, String subcategoria, LocalDateTime cuando) {
+            Donacion donacion = donacion(idDonante, subcategoria, cuando.minusDays(3));
+            donacion.asignarA(entidad(comedor));
+            donacion.cambiarEstado("LISTA_PARA_ENTREGAR", "despachar", null);
+            donacion.cambiarEstado("EN_TRASLADO", "inicio de ruta", null);
+            donacion.registrarEntrega(cuando, "Entrega confirmada");
+            return donacion;
+        }
+
+        private List<UUID> ids(Pagina<Donacion> pagina) {
+            return pagina.contenido().stream().map(Donacion::getId).toList();
+        }
+
+        @Test
+        @DisplayName("Entregadas en el rango, por fecha de entrega y la más reciente primero")
+        void entregadasEnElRango() {
+            Donacion vieja = entregadaEl(ana, "Arroz", octubre.minusMonths(2));
+            Donacion primera = entregadaEl(ana, "Arroz", octubre);
+            Donacion segunda = entregadaEl(beto, "Ropa", octubre.plusDays(5));
+            Donacion enDeposito = donacion(ana, "Arroz", octubre);
+            persistirYLimpiar(List.of(vieja, primera, segunda, enDeposito));
+
+            Pagina<Donacion> pagina = repositorio.buscarEntregadas(
+                    LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31), primeraPagina);
+
+            assertThat(ids(pagina)).containsExactly(segunda.getId(), primera.getId());
+            assertThat(pagina.totalElementos()).isEqualTo(2);
+            assertThat(pagina.contenido().getFirst().getFechaEntrega()).isEqualTo(octubre.plusDays(5));
+        }
+
+        @Test
+        @DisplayName("El último día del rango cuenta entero")
+        void ultimoDiaEntero() {
+            Donacion alFinalDelDia = entregadaEl(ana, "Arroz", LocalDateTime.of(2026, 10, 31, 23, 59));
+            persistirYLimpiar(List.of(alFinalDelDia));
+
+            assertThat(ids(repositorio.buscarEntregadas(LocalDate.of(2026, 10, 31), LocalDate.of(2026, 10, 31),
+                    primeraPagina))).containsExactly(alFinalDelDia.getId());
+        }
+
+        @Test
+        @DisplayName("Las fotos de la entrega se guardan en orden y se leen con la donación")
+        void fotosDeEntrega() {
+            Donacion entregada = entregadaEl(ana, "Arroz", octubre);
+            entregada.registrarFotosDeEntrega(List.of("https://fotos.org/1.jpg", "https://fotos.org/2.jpg"));
+            persistirYLimpiar(List.of(entregada));
+
+            Donacion leida = repositorio.buscarPorId(entregada.getId()).orElseThrow();
+
+            assertThat(leida.getFotosEntrega()).containsExactly("https://fotos.org/1.jpg", "https://fotos.org/2.jpg");
+            assertThat(leida.fotoParaMostrar()).contains("https://fotos.org/1.jpg");
+        }
+
+        @Test
+        @DisplayName("Cada subcategoría aparece una vez en el catálogo, aunque cambien mayúsculas o acentos")
+        void subcategoriasUsadas() {
+            persistirYLimpiar(List.of(
+                    donacion(ana, "Arroz", octubre),
+                    donacion(beto, "arroz", octubre),
+                    donacion(ana, "Útiles escolares", octubre),
+                    donacion(beto, "utiles escolares", octubre)));
+
+            List<String> catalogo = repositorio.subcategoriasUsadas();
+
+            assertThat(catalogo).hasSize(2).contains("Arroz");
+        }
+
+        @Test
+        @DisplayName("Filtra por varias subcategorías a la vez")
+        void variasSubcategorias() {
+            Donacion arroz = donacion(ana, "Arroz", octubre);
+            Donacion ropa = donacion(ana, "Ropa", octubre.plusHours(1));
+            Donacion leche = donacion(ana, "Leche", octubre.plusHours(2));
+            persistirYLimpiar(List.of(arroz, ropa, leche));
+
+            Pagina<Donacion> pagina = repositorio.buscar(
+                    new FiltroDonaciones(null, null, List.of("arroz", "ROPA"), null, false, null, null), primeraPagina);
+
+            assertThat(ids(pagina)).containsExactly(ropa.getId(), arroz.getId());
+        }
+
+        @Test
+        @DisplayName("Filtra por categoría: reúne sus subcategorías, y OTROS trae las que no son de ninguna")
+        void porCategoria() {
+            Donacion arroz = donacion(ana, "Arroz", octubre);
+            Donacion alimentos = donacion(ana, "Alimentos", octubre.plusHours(1));
+            Donacion abrigo = donacion(ana, "Abrigo", octubre.plusHours(2));
+            Donacion pesca = donacion(ana, "Equipo de pesca", octubre.plusHours(3));
+            persistirYLimpiar(List.of(arroz, alimentos, abrigo, pesca));
+
+            assertThat(ids(repositorio.buscar(conCategorias(Categoria.ALIMENTOS), primeraPagina)))
+                    .containsExactly(alimentos.getId(), arroz.getId());
+            assertThat(ids(repositorio.buscar(conCategorias(Categoria.ROPA, Categoria.OTROS), primeraPagina)))
+                    .containsExactly(pesca.getId(), abrigo.getId());
+        }
+
+        private FiltroDonaciones conCategorias(Categoria... categorias) {
+            return new FiltroDonaciones(null, null, null, null, false, null, null, List.of(categorias));
         }
     }
 }

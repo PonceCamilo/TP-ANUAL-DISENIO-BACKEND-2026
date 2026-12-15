@@ -5,6 +5,7 @@ import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionEntregada;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionDadaDeBaja;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCambioDeEstado;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionAsignada;
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import ar.utn.donatrack.donaciones.dtos.response.RankingAlgoritmoResponseDTO;
@@ -24,6 +25,7 @@ import ar.utn.donatrack.donaciones.dtos.response.DonacionResponseDTO;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionDeEstadoIlegalException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoEncontradaException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesVencidosException;
 import ar.utn.donatrack.donaciones.exceptions.entidadesExceptions.EntidadBeneficiariaNoEncontradaException;
 import ar.utn.donatrack.donaciones.dtos.response.CandidatosPendientesResponseDTO;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioCandidatosAsignacion;
@@ -86,6 +88,9 @@ import static org.mockito.Mockito.when;
 class DonacionServiciosTest {
 
     @Mock
+    private CatalogoSubcategoriasService catalogo;
+
+    @Mock
     private RepositorioDonaciones repositorio;
 
     @Mock
@@ -112,7 +117,8 @@ class DonacionServiciosTest {
                 repositorio,
                 donacionMapper,
                 new DonacionesValidator(repositorio),
-                new EntidadesBeneficiariasValidator(entidadesRepositorio));
+                new EntidadesBeneficiariasValidator(entidadesRepositorio),
+                catalogo);
         consultas = new DonacionConsultasService(
                 repositorio,
                 donacionMapper,
@@ -131,7 +137,7 @@ class DonacionServiciosTest {
         vencida.setIdDonante(idDonante);
         vencida.setSubcategoria(new Subcategoria("leche"));
         vencida.agregarBien(BienPerecible.builder().subcategoria(new Subcategoria("leche"))
-                .descripcion("Leche").cantidad(2).unidad("litros")
+                .descripcion("Leche").cantidad(BigDecimal.valueOf(2)).unidad("litros")
                 .fechaVencimiento(LocalDate.of(2020, 1, 1)).build());
         return vencida;
     }
@@ -161,7 +167,7 @@ class DonacionServiciosTest {
         nueva.agregarBien(BienGenerico.builder()
                 .subcategoria(new Subcategoria(subcategoria))
                 .descripcion("Bien original")
-                .cantidad(5)
+                .cantidad(BigDecimal.valueOf(5))
                 .unidad("unidades")
                 .build());
         return nueva;
@@ -230,7 +236,8 @@ class DonacionServiciosTest {
 
             assertThat(resultado.getContenido()).hasSize(1);
             assertThat(resultado.getContenido().getFirst().getSubcategoria()).isEqualTo("arroz");
-            assertThat(resultado.getPagina()).isEqualTo(1);
+            // El índice 1 (segunda página) sale en la respuesta como página 2: la API numera desde 1.
+            assertThat(resultado.getPagina()).isEqualTo(2);
             assertThat(resultado.getTamanio()).isEqualTo(5);
             assertThat(resultado.getTotalElementos()).isEqualTo(6);
             assertThat(resultado.getTotalPaginas()).isEqualTo(2);
@@ -267,12 +274,34 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("Un cambio válido actualiza el estado y queda registrado en el historial")
         void cambioValido() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
             comandos.cambiarEstado(donacion.getId(), dtoCambioEstado("VENCIDA", null));
 
             assertThat(donacion.estaEnEstado("VENCIDA")).isTrue();
             assertThat(donacion.getHistorialEstados()).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("Entrega 7: una donación sin bienes vencidos no pasa a VENCIDA (422) y no se guarda nada")
+        void vencidaSinBienesVencidos() {
+            when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
+
+            assertThatThrownBy(() -> comandos.cambiarEstado(donacion.getId(), dtoCambioEstado("VENCIDA", null)))
+                    .isInstanceOf(DonacionSinBienesVencidosException.class);
+
+            verify(repositorio, never()).guardar(any());
+            assertThat(donacion.estaEnEstado("EN_DEPOSITO")).isTrue();
+        }
+
+        @Test
+        @DisplayName("Entrega 7: la respuesta dice si tiene bienes vencidos, para que el front ofrezca Vencida")
+        void respuestaConBienesVencidos() {
+            DonacionMapper mapper = new DonacionMapper();
+
+            assertThat(mapper.toDTO(donacionVencida()).isTieneBienesVencidos()).isTrue();
+            assertThat(mapper.toDTO(donacion).isTieneBienesVencidos()).isFalse();
         }
 
         @Test
@@ -290,6 +319,7 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("PERSISTE el cambio de estado")
         void persisteElCambioDeEstado() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             // Sin este guardado el cambio se pierde: con JPA la entidad que
             // devuelve el repositorio queda detached al cerrar la transacción de
             // lectura. Es el bug que los tests con mock NO detectaban y que
@@ -341,6 +371,7 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("Un cambio a un estado que NO es ENTREGADA no deja evento de entrega")
         void otrosEstadosNoSonEntrega() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
             comandos.cambiarEstado(donacion.getId(), dtoCambioEstado("VENCIDA", null));
@@ -353,6 +384,7 @@ class DonacionServiciosTest {
         @Test
         @DisplayName("Si la donación deja EN_DEPOSITO, el evento lo indica (su ranking sale de la bandeja)")
         void salirDelDepositoLoIndica() {
+            donacion = donacionVencida(); // Entrega 7: a VENCIDA solo con algún bien vencido
             // Una donación vencida no se puede asignar: su ranking no debe seguir
             // en la bandeja hasta el matchmaking de la noche siguiente.
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
@@ -623,7 +655,7 @@ class DonacionServiciosTest {
             BienRequestDTO dto = new BienRequestDTO();
             dto.setSubcategoria(subcategoria);
             dto.setDescripcion("Bien corregido");
-            dto.setCantidad(10);
+            dto.setCantidad(BigDecimal.valueOf(10));
             dto.setUnidad("kg");
             dto.setFechaVencimiento(vencimiento);
             return dto;
@@ -638,7 +670,7 @@ class DonacionServiciosTest {
 
             assertThat(donacion.getBienes()).hasSize(1);
             assertThat(donacion.getBienes().getFirst().getDescripcion()).isEqualTo("Bien corregido");
-            assertThat(donacion.getBienes().getFirst().getCantidad()).isEqualTo(10);
+            assertThat(donacion.getBienes().getFirst().getCantidad()).isEqualByComparingTo("10");
         }
 
         @Test
@@ -680,7 +712,7 @@ class DonacionServiciosTest {
         @DisplayName("modificarUnicoBien() con varios bienes pide indicar cuál (409)")
         void variosBienesPideIndicarCual() {
             donacion.agregarBien(BienGenerico.builder()
-                    .subcategoria(new Subcategoria("arroz")).descripcion("Otro").cantidad(1).unidad("kg").build());
+                    .subcategoria(new Subcategoria("arroz")).descripcion("Otro").cantidad(BigDecimal.valueOf(1)).unidad("kg").build());
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
             assertThatThrownBy(() -> comandos.modificarUnicoBien(donacion.getId(), dtoBien("arroz", null)))
@@ -688,11 +720,11 @@ class DonacionServiciosTest {
         }
 
         @Test
-        @DisplayName("eliminar() valida que la donación exista antes de borrarla")
+        @DisplayName("darDeBaja() valida que la donación exista antes de borrarla")
         void eliminaLaDonacion() {
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
-            comandos.eliminar(donacion.getId());
+            comandos.darDeBaja(donacion.getId(), "Llegó rota");
 
             // Baja lógica: se guarda la donación marcada, no se borra.
             assertThat(donacion.estaDadaDeBaja()).isTrue();
@@ -700,22 +732,59 @@ class DonacionServiciosTest {
         }
 
         @Test
-        @DisplayName("eliminar() deja el evento de baja (su ranking sale de la bandeja)")
+        @DisplayName("darDeBaja() deja el evento de baja con el motivo (su ranking sale de la bandeja)")
         void eliminarDejaElEventoDeBaja() {
             when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
 
-            comandos.eliminar(donacion.getId());
+            comandos.darDeBaja(donacion.getId(), "Llegó rota");
 
-            assertThat(eventos(donacion, DonacionDadaDeBaja.class)).containsExactly(new DonacionDadaDeBaja(donacion.getId()));
+            assertThat(eventos(donacion, DonacionDadaDeBaja.class))
+                    .containsExactly(new DonacionDadaDeBaja(donacion.getId(), "Llegó rota"));
         }
 
         @Test
-        @DisplayName("eliminar() lanza 404 y no borra nada si la donación no existe")
+        @DisplayName("Entrega 7: darDeBaja() sin motivo no guarda nada (400)")
+        void bajaSinMotivo() {
+            when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
+
+            assertThatThrownBy(() -> comandos.darDeBaja(donacion.getId(), " "))
+                    .isInstanceOf(ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.FaltaJustificacionException.class);
+            verify(repositorio, never()).guardar(any());
+        }
+
+        @Test
+        @DisplayName("Entrega 7: corregirDatos() reemplaza los bienes, cambia la subcategoría y guarda")
+        void corrigeLosDatos() {
+            when(repositorio.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
+            BienRequestDTO agua = new BienRequestDTO();
+            agua.setSubcategoria("Agua");
+            agua.setDescripcion("Agua mineral");
+            agua.setCantidad(new BigDecimal("6.5"));
+            agua.setUnidad("litros");
+            agua.setFechaVencimiento(LocalDate.of(2099, 5, 1));
+            ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO dto =
+                    new ar.utn.donatrack.donaciones.dtos.request.CorreccionDonacionRequestDTO();
+            dto.setBienes(List.of(agua));
+            dto.setMotivo("Eran botellas de agua");
+
+            DonacionResponseDTO respuesta = comandos.corregirDatos(donacion.getId(), dto);
+
+            assertThat(donacion.getSubcategoria().getTipo()).isEqualTo("Agua");
+            assertThat(respuesta.getBienes()).singleElement().satisfies(bien -> {
+                assertThat(bien.getUnidad()).isEqualTo("litros");
+                assertThat(bien.getTipo()).isEqualTo(ar.utn.donatrack.donaciones.models.donacion.bien.TipoBien.PERECIBLE);
+            });
+            assertThat(respuesta.getHistorialEstados().getLast().getNombreTransicion()).isEqualTo("Corrección de datos");
+            verify(repositorio).guardar(donacion);
+        }
+
+        @Test
+        @DisplayName("darDeBaja() lanza 404 y no borra nada si la donación no existe")
         void eliminarInexistente() {
             UUID idInexistente = UUID.randomUUID();
             when(repositorio.buscarPorId(idInexistente)).thenReturn(Optional.empty());
 
-            assertThatThrownBy(() -> comandos.eliminar(idInexistente))
+            assertThatThrownBy(() -> comandos.darDeBaja(idInexistente, "Llegó rota"))
                     .isInstanceOf(DonacionNoEncontradaException.class);
             verify(repositorio, never()).guardar(any());
         }

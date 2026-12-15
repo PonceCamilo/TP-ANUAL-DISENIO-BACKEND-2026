@@ -16,6 +16,7 @@ import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.autoconfigure.orm.jpa.TestEntityManager;
 import org.springframework.context.annotation.Import;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -179,7 +180,7 @@ class CandidatosAsignacionRepositoryTest {
         donacion.setIdDonante(UUID.randomUUID());
         donacion.setSubcategoria(new Subcategoria("Arroz"));
         donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("Arroz"))
-                .descripcion("Arroz").cantidad(1).unidad("kg").build());
+                .descripcion("Arroz").cantidad(BigDecimal.valueOf(1)).unidad("kg").build());
         return donacion;
     }
 
@@ -190,7 +191,7 @@ class CandidatosAsignacionRepositoryTest {
         Donacion asignada = donacionGuardada();
         asignada.asignarA(EntidadBeneficiaria.builder().id(entidadA).razonSocial("Comedor").build());
         Donacion dadaDeBaja = donacionGuardada();
-        dadaDeBaja.darDeBaja();
+        dadaDeBaja.darDeBaja("Llegó rota");
         List.of(enDeposito, asignada, dadaDeBaja).forEach(em::persist);
         UUID inexistente = UUID.randomUUID();
 

@@ -25,6 +25,7 @@ import org.springframework.boot.test.autoconfigure.json.JsonTest;
 import org.springframework.boot.test.json.JacksonTester;
 import org.springframework.boot.test.json.JsonContent;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -90,7 +91,7 @@ class JsonDeDtosTest {
 
             assertThat(leida).isInstanceOfSatisfying(NecesidadRecurrenteRequestDTO.class,
                     recurrente -> assertThat(recurrente.getPeriodo()).isEqualTo(Periodicidad.MENSUAL));
-            assertThat(leida.getCantidadObjetivo()).isEqualTo(40);
+            assertThat(leida.getCantidadObjetivo()).isEqualByComparingTo("40");
         }
 
         @Test
@@ -138,7 +139,7 @@ class JsonDeDtosTest {
         @DisplayName("Una necesidad recurrente sale con tipo, cantidades enteras y la fecha como texto ISO")
         void necesidadRecurrente() throws Exception {
             NecesidadResponseDTO respuesta = NecesidadRecurrenteResponseDTO.builder()
-                    .id(UUID.randomUUID()).nombre("Leche").cantidadObjetivo(40).cantidadRecibida(10)
+                    .id(UUID.randomUUID()).nombre("Leche").cantidadObjetivo(BigDecimal.valueOf(40)).cantidadRecibida(BigDecimal.valueOf(10))
                     .periodo(Periodicidad.MENSUAL).fechaInicioPeriodo(LocalDate.of(2026, 3, 1))
                     .build();
 

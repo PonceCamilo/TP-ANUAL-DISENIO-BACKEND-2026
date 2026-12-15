@@ -9,6 +9,10 @@ import ar.utn.donatrack.donaciones.models.entidad.necesidad.periodicidades.Perio
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,11 +28,11 @@ class NecesidadRequestDTOTest {
     @DisplayName("El DTO extraordinario crea una extraordinaria con lo recibido en cero")
     void creaExtraordinaria() {
         Necesidad necesidad = NecesidadExtraordinariaRequestDTO.builder()
-                .nombre("Colchones").descripcion("De una plaza").subcategoria("Colchones").cantidadObjetivo(50)
+                .nombre("Colchones").descripcion("De una plaza").subcategoria("Colchones").cantidadObjetivo(BigDecimal.valueOf(50))
                 .build().crear(HOY);
 
         assertThat(necesidad).isInstanceOf(NecesidadExtraordinaria.class);
-        assertThat(necesidad.getCantidadObjetivo()).isEqualTo(50);
+        assertThat(necesidad.getCantidadObjetivo()).isEqualByComparingTo("50");
         assertThat(necesidad.getCantidadRecibida()).isZero();
         assertThat(necesidad.getFechaRegistro()).isEqualTo(HOY);
         assertThat(necesidad.getSubcategoria()).isEqualTo(new Subcategoria("colchones"));
@@ -38,7 +42,7 @@ class NecesidadRequestDTOTest {
     @DisplayName("El DTO recurrente crea una recurrente con su período arrancando ese día")
     void creaRecurrente() {
         Necesidad necesidad = NecesidadRecurrenteRequestDTO.builder()
-                .nombre("Fideos").cantidadObjetivo(100).periodo(Periodicidad.SEMANAL)
+                .nombre("Fideos").cantidadObjetivo(BigDecimal.valueOf(100)).periodo(Periodicidad.SEMANAL)
                 .build().crear(HOY);
 
         assertThat(necesidad).isInstanceOf(NecesidadRecurrente.class);
@@ -52,7 +56,7 @@ class NecesidadRequestDTOTest {
     @DisplayName("Una subcategoría en blanco queda sin subcategoría")
     void subcategoriaEnBlanco() {
         Necesidad necesidad = NecesidadExtraordinariaRequestDTO.builder()
-                .nombre("Colchones").subcategoria("  ").cantidadObjetivo(5).build().crear(HOY);
+                .nombre("Colchones").subcategoria("  ").cantidadObjetivo(BigDecimal.valueOf(5)).build().crear(HOY);
 
         assertThat(necesidad.getSubcategoria()).isNull();
     }
@@ -61,29 +65,49 @@ class NecesidadRequestDTOTest {
     @DisplayName("Aplicar actualiza los datos pero no lo recibido ni el período en curso")
     void aplicaSinTocarLoRecibido() {
         NecesidadRecurrente existente = (NecesidadRecurrente) NecesidadRecurrenteRequestDTO.builder()
-                .nombre("Fideos").cantidadObjetivo(100).periodo(Periodicidad.SEMANAL).build().crear(HOY.minusDays(3));
-        existente.recibir(40, HOY);
+                .nombre("Fideos").cantidadObjetivo(BigDecimal.valueOf(100)).periodo(Periodicidad.SEMANAL).build().crear(HOY.minusDays(3));
+        existente.recibir(BigDecimal.valueOf(40), HOY);
 
         NecesidadRecurrenteRequestDTO.builder()
-                .nombre("Fideos secos").subcategoria("Fideos").cantidadObjetivo(200).periodo(Periodicidad.MENSUAL)
+                .nombre("Fideos secos").subcategoria("Fideos").cantidadObjetivo(BigDecimal.valueOf(200)).periodo(Periodicidad.MENSUAL)
                 .build().aplicarEn(existente);
 
         assertThat(existente.getNombre()).isEqualTo("Fideos secos");
-        assertThat(existente.getCantidadObjetivo()).isEqualTo(200);
+        assertThat(existente.getCantidadObjetivo()).isEqualByComparingTo("200");
         assertThat(existente.getPeriodo()).isEqualTo(Periodicidad.MENSUAL);
         assertThat(existente.getSubcategoria()).isEqualTo(new Subcategoria("fideos"));
-        assertThat(existente.getCantidadRecibida()).isEqualTo(40);
+        assertThat(existente.getCantidadRecibida()).isEqualByComparingTo("40");
         assertThat(existente.getFechaInicioPeriodo()).isEqualTo(HOY.minusDays(3));
+    }
+
+    @Test
+    @DisplayName("12,5 litros de leche se pueden pedir; 2,5 camperas o una cantidad decimal sin unidad, no")
+    void cantidadObjetivoConDecimales() {
+        Validator validador = Validation.buildDefaultValidatorFactory().getValidator();
+        NecesidadExtraordinariaRequestDTO leche = NecesidadExtraordinariaRequestDTO.builder()
+                .nombre("Leche").subcategoria("Leche").unidad("litros").cantidadObjetivo(new BigDecimal("12.5")).build();
+        assertThat(validador.validate(leche)).isEmpty();
+        assertThat(leche.crear(HOY).getCantidadObjetivo()).isEqualByComparingTo("12.5");
+
+        NecesidadExtraordinariaRequestDTO camperas = NecesidadExtraordinariaRequestDTO.builder()
+                .nombre("Camperas").subcategoria("Camperas").unidad("unidades").cantidadObjetivo(new BigDecimal("2.5"))
+                .build();
+        assertThat(validador.validate(camperas)).extracting(v -> v.getPropertyPath().toString())
+                .containsExactly("cantidadEnteraSiSeMideEnUnidades");
+
+        NecesidadExtraordinariaRequestDTO sinUnidad = NecesidadExtraordinariaRequestDTO.builder()
+                .nombre("Varios").cantidadObjetivo(new BigDecimal("2.5")).build();
+        assertThat(validador.validate(sinUnidad)).isNotEmpty();
     }
 
     @Test
     @DisplayName("No se puede cambiar el tipo de una necesidad")
     void rechazaCambioDeTipo() {
         Necesidad extraordinaria = NecesidadExtraordinariaRequestDTO.builder()
-                .nombre("Colchones").cantidadObjetivo(5).build().crear(HOY);
+                .nombre("Colchones").cantidadObjetivo(BigDecimal.valueOf(5)).build().crear(HOY);
 
         assertThatThrownBy(() -> NecesidadRecurrenteRequestDTO.builder()
-                .nombre("Colchones").cantidadObjetivo(5).periodo(Periodicidad.MENSUAL).build().aplicarEn(extraordinaria))
+                .nombre("Colchones").cantidadObjetivo(BigDecimal.valueOf(5)).periodo(Periodicidad.MENSUAL).build().aplicarEn(extraordinaria))
                 .isInstanceOf(CambioTipoNecesidadException.class)
                 .hasMessageContaining("EXTRAORDINARIA")
                 .hasMessageContaining("RECURRENTE");

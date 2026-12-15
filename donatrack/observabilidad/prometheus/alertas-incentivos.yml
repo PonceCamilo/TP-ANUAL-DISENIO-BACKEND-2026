@@ -1,0 +1,51 @@
+groups:
+  - name: servicio-incentivos
+    rules:
+      - alert: IncentivosCaido
+        expr: up{job="servicio-incentivos"} == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "Incentivos no responde al monitoreo"
+          detalle: "Revisar el estado del proceso, la red y el endpoint de metricas."
+      - alert: IncentivosReiniciado
+        expr: changes(process_start_time_seconds{job="servicio-incentivos"}[15m]) > 0
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El proceso de Incentivos se reinicio"
+      - alert: IncentivosErroresHttp
+        expr: sum(rate(http_server_requests_seconds_count{job="servicio-incentivos",status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job="servicio-incentivos"}[5m])) > 0.05
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Mas del 5% de las respuestas de Incentivos son errores 5xx"
+      - alert: IncentivosLatenciaAlta
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="servicio-incentivos",uri!~"/actuator.*"}[5m]))) > 2
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El p95 de Incentivos supera los 2 segundos"
+      - alert: IncentivosRateLimiting
+        expr: sum(rate(incentivos_limite_rechazadas_total{job="servicio-incentivos"}[5m])) > 1
+        for: 2m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "Incentivos rechaza mas de una solicitud por segundo por limite de trafico"
+      - alert: IncentivosMemoriaAlta
+        expr: sum(jvm_memory_used_bytes{job="servicio-incentivos",area="heap"}) / sum(jvm_memory_max_bytes{job="servicio-incentivos",area="heap"}) > 0.9
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "La memoria heap de Incentivos supera el 90%"
+      - alert: IncentivosOperacionesFallidas
+        expr: sum(rate(incentivos_operaciones_total{job="servicio-incentivos",resultado="error"}[5m])) > 0
+        for: 2m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Se registran fallos al ejecutar operaciones de Incentivos"
+      - alert: IncentivosGrpcFallando
+        expr: sum(rate(incentivos_notificaciones_total{job="servicio-incentivos",transporte="grpc",resultado=~"error|fallida"}[5m])) > 0
+        for: 2m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Hay fallos al enviar notificaciones por gRPC"

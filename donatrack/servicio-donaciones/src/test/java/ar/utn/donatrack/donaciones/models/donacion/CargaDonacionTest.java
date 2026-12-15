@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -40,7 +41,7 @@ class CargaDonacionTest {
         return BienPerecible.builder()
                 .subcategoria(new Subcategoria(subcategoria))
                 .descripcion(descripcion)
-                .cantidad(1)
+                .cantidad(BigDecimal.valueOf(1))
                 .unidad("kg")
                 .fechaVencimiento(vencimiento)
                 .build();
@@ -51,7 +52,7 @@ class CargaDonacionTest {
         return BienConEstado.builder()
                 .subcategoria(new Subcategoria(subcategoria))
                 .descripcion(descripcion)
-                .cantidad(1)
+                .cantidad(BigDecimal.valueOf(1))
                 .unidad("unidades")
                 .esNuevo(esNuevo)
                 .build();
@@ -62,7 +63,7 @@ class CargaDonacionTest {
         return BienGenerico.builder()
                 .subcategoria(new Subcategoria(subcategoria))
                 .descripcion(descripcion)
-                .cantidad(1)
+                .cantidad(BigDecimal.valueOf(1))
                 .unidad("unidades")
                 .build();
     }

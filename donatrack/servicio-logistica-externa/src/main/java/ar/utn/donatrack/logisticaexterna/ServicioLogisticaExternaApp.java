@@ -3,6 +3,7 @@ package ar.utn.donatrack.logisticaexterna;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Segundo proveedor de logística ("otro servicio potencial que cumple igual
@@ -15,6 +16,7 @@ import org.springframework.context.ConfigurableApplicationContext;
  * Por eso el broker necesita un Adapter distinto para cada proveedor.
  */
 @SpringBootApplication
+@EnableScheduling
 public class ServicioLogisticaExternaApp {
     public static void main(String[] args) {
         ConfigurableApplicationContext context = SpringApplication.run(ServicioLogisticaExternaApp.class, args);

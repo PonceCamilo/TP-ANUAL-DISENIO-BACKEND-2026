@@ -26,6 +26,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
@@ -72,7 +73,7 @@ class PostgresIntegracionTest {
     @DisplayName("Las migraciones dejan el esquema que valida Hibernate")
     void migraciones() {
         assertThat(Arrays.stream(flyway.info().applied()).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
     }
 
     @Test
@@ -95,7 +96,7 @@ class PostgresIntegracionTest {
         donacion.setIdDonante(UUID.randomUUID());
         donacion.setSubcategoria(new Subcategoria("Arroz"));
         donacion.agregarBien(BienGenerico.builder().subcategoria(new Subcategoria("Arroz"))
-                .descripcion("Arroz").cantidad(1).unidad("kg").build());
+                .descripcion("Arroz").cantidad(BigDecimal.valueOf(1)).unidad("kg").build());
         donacion.asignarA(EntidadBeneficiaria.builder().id(comedor).razonSocial("Comedor").build());
         transaccion.executeWithoutResult(estado -> donaciones.cargarDonaciones(List.of(donacion)));
 

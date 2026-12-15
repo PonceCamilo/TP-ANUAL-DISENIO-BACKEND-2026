@@ -39,6 +39,17 @@
         </dependency>
 
         <!--
+            Entrega 6: cada pedido trae el JWT que emite el Servicio de
+            Autenticación (Authorization: Bearer). Donaciones lo valida con las
+            claves públicas de ese servicio y decide por el rol y el perfil del
+            token (SeguridadConfig y ControlDeAcceso).
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+        </dependency>
+
+        <!--
             Entrega 4: integración asincrónica con el Servicio de Notificaciones
             a través de una cola de mensajes (RabbitMQ).
         -->
@@ -99,6 +110,13 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- Entrega 6: tokens de prueba (jwt()) para los tests de la capa web. -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
         <!--
             Entrega 5: reglas de arquitectura en los tests (qué capa puede usar a
             cuál) y tests contra PostgreSQL 16 en un contenedor, que corren solo si
@@ -146,6 +164,25 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
+        <!--
+            Entrega 7: métricas en el formato de Prometheus y trazas hacia Zipkin.
+            Las mismas librerías que servicio-notificaciones.
+        -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>io.zipkin.reporter2</groupId>
+            <artifactId>zipkin-reporter-brave</artifactId>
         </dependency>
 
         <!-- Swagger / OpenAPI UI -->

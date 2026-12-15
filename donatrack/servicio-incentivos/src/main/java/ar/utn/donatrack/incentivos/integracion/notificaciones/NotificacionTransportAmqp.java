@@ -30,11 +30,9 @@ public class NotificacionTransportAmqp implements NotificacionTransport {
                     RabbitMQConfig.EXCHANGE,
                     RabbitMQConfig.ROUTING_KEY,
                     solicitud);
-            log.debug("[Notificaciones/AMQP] Encolada notificación para {} por {}",
-                    solicitud.destinatario(), solicitud.medio());
+            log.debug("Solicitud a Notificaciones encolada: transporte=amqp");
         } catch (Exception e) {
-            log.error("[Notificaciones/AMQP] No se pudo encolar la notificación para {}: {}",
-                    solicitud.destinatario(), e.getMessage());
+            log.warn("No se pudo encolar la notificacion: transporte=amqp tipo={}", e.getClass().getSimpleName());
         }
     }
 

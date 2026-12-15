@@ -2,6 +2,7 @@ package ar.utn.donatrack.donaciones.models.donacion.eventos;
 
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -11,5 +12,5 @@ import java.util.UUID;
  * necesidades, y la fecha de entrega que se informa a incentivos.
  */
 public record DonacionEntregada(UUID idDonacion, UUID idDonante, UUID idEntidad,
-                                Subcategoria subcategoria, int cantidad, LocalDateTime fechaEntrega) {
+                                Subcategoria subcategoria, BigDecimal cantidad, LocalDateTime fechaEntrega) {
 }

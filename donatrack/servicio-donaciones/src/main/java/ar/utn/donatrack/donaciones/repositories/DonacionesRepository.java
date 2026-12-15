@@ -1,5 +1,6 @@
 package ar.utn.donatrack.donaciones.repositories;
 
+import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Subquery;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.ListJoin;
@@ -10,8 +11,10 @@ import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.interfaces.repositories.RepositorioDonaciones;
 import ar.utn.donatrack.donaciones.util.FiltroDonaciones;
 import ar.utn.donatrack.donaciones.models.asignacion.RecepcionDiariaEntidad;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.Donacion;
+import ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion;
 import ar.utn.donatrack.donaciones.repositories.jpa.DonacionJpaRepository;
 import ar.utn.donatrack.donaciones.repositories.jpa.RecepcionDiariaJpaRepository;
 import ar.utn.donatrack.donaciones.util.Pagina;
@@ -26,8 +29,10 @@ import org.springframework.stereotype.Repository;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Persistencia de donaciones en base relacional (Entrega 4).
@@ -84,6 +89,11 @@ public class DonacionesRepository implements RepositorioDonaciones {
         return new Pagina<>(resultado.getContent(), pagina.numero(), pagina.tamanio(), resultado.getTotalElements());
     }
 
+    public Map<String, Long> contarPorEstado() {
+        return jpa.contarPorEstado().stream().collect(Collectors.toMap(
+                DonacionJpaRepository.TotalPorEstado::getEstado, DonacionJpaRepository.TotalPorEstado::getTotal));
+    }
+
     public Optional<Donacion> buscarPorId(UUID id) {
         return jpa.findById(id);
     }
@@ -98,6 +108,32 @@ public class DonacionesRepository implements RepositorioDonaciones {
 
     public boolean existenAsignadasA(UUID idEntidad) {
         return jpa.existsByIdEntidadBeneficiaria(idEntidad);
+    }
+
+    /** Entrega más reciente primero; el id desempata para que las páginas sean estables. */
+    public Pagina<Donacion> buscarEntregadas(LocalDate desde, LocalDate hasta, SolicitudPagina pagina) {
+        Specification<Donacion> entregadas = Specification.allOf(
+                igual("estadoNombre", EstadosDonacion.ENTREGADA),
+                (raiz, consulta, cb) -> cb.greaterThanOrEqualTo(raiz.get("fechaEntrega"), desde.atStartOfDay()),
+                (raiz, consulta, cb) -> cb.lessThan(raiz.get("fechaEntrega"), hasta.plusDays(1).atStartOfDay()));
+        Page<Donacion> resultado = jpa.findAll(entregadas, PageRequest.of(pagina.numero(), pagina.tamanio(),
+                Sort.by(Sort.Order.desc("fechaEntrega"), Sort.Order.asc("id"))));
+        return new Pagina<>(resultado.getContent(), pagina.numero(), pagina.tamanio(), resultado.getTotalElements());
+    }
+
+    public List<String> subcategoriasUsadas() {
+        return jpa.subcategoriasUsadas();
+    }
+
+    public Map<String, Long> contarPorSubcategoria() {
+        return jpa.totalesPorSubcategoria().stream().collect(Collectors.toMap(
+                DonacionJpaRepository.TotalPorSubcategoria::getSubcategoria,
+                DonacionJpaRepository.TotalPorSubcategoria::getTotal));
+    }
+
+    @Override
+    public List<Donacion> conSubcategoria(String subcategoriaNormalizada) {
+        return jpa.conSubcategoria(subcategoriaNormalizada);
     }
 
 
@@ -124,8 +160,23 @@ public class DonacionesRepository implements RepositorioDonaciones {
                 igual("estadoNombre", filtro.estado()),
                 igual("idDonante", filtro.idDonante()),
                 igual("idEntidadBeneficiaria", filtro.idEntidad()),
-                deSubcategoria(filtro.subcategoria()),
-                filtro.soloConBienesVencidos() ? conBienesVencidosAl(FechaHoraArgentina.hoy()) : null);
+                deSubcategorias(filtro.subcategorias()),
+                deCategorias(filtro.categorias()),
+                filtro.soloConBienesVencidos() ? conBienesVencidosAl(FechaHoraArgentina.hoy()) : null,
+                hechaDesde(filtro.desde()),
+                hechaHasta(filtro.hasta()));
+    }
+
+    /** fechaDonacion es fecha y hora: desde el comienzo de ese día. */
+    private static Specification<Donacion> hechaDesde(LocalDate desde) {
+        return desde == null ? null
+                : (raiz, consulta, cb) -> cb.greaterThanOrEqualTo(raiz.get("fechaDonacion"), desde.atStartOfDay());
+    }
+
+    /** Hasta el final de ese día: antes del comienzo del siguiente. */
+    private static Specification<Donacion> hechaHasta(LocalDate hasta) {
+        return hasta == null ? null
+                : (raiz, consulta, cb) -> cb.lessThan(raiz.get("fechaDonacion"), hasta.plusDays(1).atStartOfDay());
     }
 
     /** El atributo es igual al valor, o ninguna condición (null) si el filtro no vino. */
@@ -135,14 +186,38 @@ public class DonacionesRepository implements RepositorioDonaciones {
 
     /**
      * Se compara contra la columna normalizada con la misma normalización que
-     * Subcategoria, así "Arroz" y " arroz " son la misma.
+     * Subcategoria, así "Arroz" y " arroz " son la misma. Con varias (Entrega 6),
+     * trae las de cualquiera de ellas.
      */
-    private static Specification<Donacion> deSubcategoria(String subcategoria) {
-        if (subcategoria == null) {
+    private static Specification<Donacion> deSubcategorias(List<String> subcategorias) {
+        if (subcategorias.isEmpty()) {
             return null;
         }
-        String normalizada = new Subcategoria(subcategoria).getTipoNormalizado();
-        return (raiz, consulta, cb) -> cb.equal(raiz.get("subcategoria").get("tipoNormalizado"), normalizada);
+        List<String> normalizadas = subcategorias.stream()
+                .map(subcategoria -> new Subcategoria(subcategoria).getTipoNormalizado())
+                .distinct()
+                .toList();
+        return (raiz, consulta, cb) -> raiz.get("subcategoria").get("tipoNormalizado").in(normalizadas);
+    }
+
+    /**
+     * La categoría no se guarda: se deduce de la subcategoría (ver Categoria). Cada
+     * categoría es la lista de sus subcategorías conocidas, y OTROS es todo lo que no
+     * está en ninguna lista. Con varias, trae las de cualquiera de ellas.
+     */
+    private static Specification<Donacion> deCategorias(List<Categoria> categorias) {
+        if (categorias.isEmpty()) {
+            return null;
+        }
+        return (raiz, consulta, cb) -> {
+            var columna = raiz.get("subcategoria").<String>get("tipoNormalizado");
+            Predicate[] alguna = categorias.stream()
+                    .map(categoria -> categoria == Categoria.OTROS
+                            ? cb.or(cb.isNull(columna), cb.not(columna.in(Categoria.subcategoriasConocidas())))
+                            : columna.in(categoria.getSubcategorias()))
+                    .toArray(Predicate[]::new);
+            return cb.or(alguna);
+        };
     }
 
     /** Donaciones con algún bien perecedero vencido a la fecha. */

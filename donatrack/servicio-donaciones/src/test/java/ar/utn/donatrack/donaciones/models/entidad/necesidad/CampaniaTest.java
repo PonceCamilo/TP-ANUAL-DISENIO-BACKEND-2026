@@ -6,6 +6,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
@@ -40,7 +41,7 @@ class CampaniaTest {
         NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
         necesidad.setNombre(nombre);
         necesidad.setDescripcion(descripcion);
-        necesidad.setCantidadObjetivo(100);
+        necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
         return necesidad;
     }
 
@@ -160,7 +161,7 @@ class CampaniaTest {
         @Test
         @DisplayName("Las necesidades ya satisfechas no cuentan")
         void satisfechasAfuera() {
-            campania.getNecesidades().getFirst().recibir(100, durante);
+            campania.getNecesidades().getFirst().recibir(BigDecimal.valueOf(100), durante);
 
             assertThat(campania.necesidadesAbiertasCompatiblesCon(new Subcategoria("arroz"), durante)).isEmpty();
         }

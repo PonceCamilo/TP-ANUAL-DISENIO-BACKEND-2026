@@ -1,0 +1,203 @@
+# Se ven en http://localhost:9090/alerts y en el panel de Grafana.
+groups:
+  - name: servicio-notificaciones
+    rules:
+      - alert: NotificacionesCaido
+        expr: up{job="servicio-notificaciones"} == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "El servicio de notificaciones no responde"
+          detalle: "Prometheus no puede leer las métricas hace más de 1 minuto. El autoheal debería reiniciarlo si el healthcheck del contenedor también falla."
+
+      - alert: NotificacionesReiniciado
+        expr: changes(process_start_time_seconds{job="servicio-notificaciones"}[15m]) > 0
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El servicio de notificaciones se reinició"
+          detalle: "Cambió la hora de inicio del proceso en los últimos 15 minutos (autorestart o despliegue)."
+
+      - alert: FallasDeEnvioAltas
+        # Proporción de envíos FALLIDA sobre el total, solo si hubo envíos (evita dividir por cero).
+        expr: |
+          (sum(rate(notificaciones_enviadas_total{resultado="fallida"}[5m]))
+            / sum(rate(notificaciones_enviadas_total[5m]))) > 0.3
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Más del 30% de los envíos fallan"
+          detalle: "Revisar credenciales de Gmail, Twilio o Discord. En /actuator/health, saludDeEnvios debería estar en DEGRADED."
+
+      - alert: CanalSinEnviosExitosos
+        expr: |
+          sum by (medio) (rate(notificaciones_enviadas_total{resultado="fallida"}[10m])) > 0
+          and on (medio)
+          sum by (medio) (rate(notificaciones_enviadas_total{resultado="enviada"}[10m])) == 0
+        for: 10m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "El canal {{ $labels.medio }} solo registra fallas"
+          detalle: "Hubo intentos y ninguno se pudo enviar por ese medio en 10 minutos."
+
+      - alert: LatenciaDeEnvioAlta
+        expr: histogram_quantile(0.95, sum by (le, medio) (rate(notificaciones_envio_duracion_seconds_bucket[5m]))) > 5
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El canal {{ $labels.medio }} tarda más de 5 s (p95)"
+          detalle: "Un proveedor externo está lento. Si sigue, la cola de RabbitMQ empezará a acumular mensajes."
+
+      - alert: ColaDeNotificacionesAcumulada
+        expr: rabbitmq_detailed_queue_messages_ready{queue="notificaciones.queue"} > 100
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Hay más de 100 notificaciones esperando en la cola"
+          detalle: "El consumidor está caído o no da abasto: los envíos se están demorando."
+
+      - alert: ErroresDelServidor
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="servicio-notificaciones", status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="servicio-notificaciones"}[5m])) > 0.05
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Más del 5% de las respuestas HTTP son errores 5xx"
+
+      - alert: LimiteDeTraficoRechazando
+        expr: sum(rate(notificaciones_limite_rechazadas_total[5m])) > 1
+        for: 2m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El límite de solicitudes está rechazando más de 1 pedido por segundo"
+          detalle: "Puede ser un abuso, o un cliente legítimo (otro servicio) que necesita un límite mayor."
+
+      - alert: MemoriaHeapAlta
+        expr: |
+          sum(jvm_memory_used_bytes{job="servicio-notificaciones", area="heap"})
+            / sum(jvm_memory_max_bytes{job="servicio-notificaciones", area="heap"}) > 0.9
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "La memoria heap supera el 90%"
+
+  # ── Entrega 7 · Logística y su broker ───────────────────────────────────────────
+  - name: logistica
+    rules:
+      - alert: LogisticaCaida
+        expr: up{job="servicio-logistica"} == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "El servicio de logística no responde"
+          detalle: "Prometheus no puede leer sus métricas hace más de 1 minuto. Si el healthcheck del contenedor también falla, el autoheal lo reinicia. Mientras tanto el broker manda los envíos al proveedor externo."
+
+      - alert: LogisticaReiniciada
+        expr: changes(process_start_time_seconds{job="servicio-logistica"}[15m]) > 0
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El servicio de logística se reinició"
+          detalle: "Cambió la hora de inicio del proceso en los últimos 15 minutos (autorestart o despliegue). Los mapas abiertos se reconectan solos."
+
+      - alert: BrokerLogisticaCaido
+        expr: up{job="servicio-broker-logistica"} == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "El broker de logística no responde"
+          detalle: "Donaciones no puede pedir envíos y los eventos de entrega no llegan a Donaciones (nadie recibe los avisos)."
+
+      - alert: EventosAlBrokerFallando
+        expr: sum(increase(logistica_eventos_broker_total{resultado="fallido"}[10m])) >= 3
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Logística no puede avisarle al broker ({{ $value | humanize }} eventos fallidos en 10 min)"
+          detalle: "Inicios de ruta o entregas que Donaciones no se va a enterar. En /actuator/health de logística, eventosBroker debería estar en DEGRADED."
+
+      - alert: BrokerNoReenviaADonaciones
+        expr: sum(increase(http_server_requests_seconds_count{job="servicio-broker-logistica", uri=~"/api/broker/eventos/.*", status="502"}[10m])) > 0
+        labels: { severidad: alta }
+        annotations:
+          resumen: "El broker no puede reenviarle eventos de entrega a Donaciones"
+          detalle: "Donaciones está caído o rechaza los callbacks. En /actuator/health del broker, donaciones debería estar en DEGRADED."
+
+      - alert: SinProveedorDeLogistica
+        expr: sum(increase(http_server_requests_seconds_count{job="servicio-broker-logistica", uri="/api/broker/envios", status="503"}[10m])) > 0
+        labels: { severidad: critica }
+        annotations:
+          resumen: "El broker rechazó envíos porque ningún proveedor de logística estaba disponible"
+          detalle: "Ni servicio-logistica ni el externo respondieron su health check. Las donaciones quedan sin despachar."
+
+      - alert: ProveedorDeRuteoFallando
+        expr: sum(increase(logistica_ruteo_duracion_seconds_count{resultado="error"}[10m])) > 0
+        labels: { severidad: alta }
+        annotations:
+          resumen: "El proveedor de ruteo no pudo planificar un lote"
+          detalle: "Una planificación contra el proveedor de ruteo terminó en error. Esto no baja el readiness: proveedorRuteo solo comprueba que el puerto configurado acepte conexión, y en Docker ese puerto es el de la propia Logística. El broker pasa al proveedor externo cuando el readiness no está UP."
+
+      - alert: ProveedorDeRuteoLento
+        expr: histogram_quantile(0.95, sum by (le) (rate(logistica_ruteo_duracion_seconds_bucket[10m]))) > 10
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El proveedor de ruteo tarda más de 10 s en planificar (p95)"
+
+      - alert: CamionEnRutaSinReportar
+        expr: max by (patente) (logistica_camion_sin_ubicacion_seconds) > 600
+        for: 2m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El camión {{ $labels.patente }} está en ruta y no informa su posición hace más de 10 minutos"
+          detalle: "Puede no tener señal, el chofer cerró la app o el camión está detenido. El mapa de seguimiento muestra una posición vieja."
+
+      - alert: MuchasEntregasNoRecibidas
+        expr: |
+          (sum(increase(logistica_entregas_total{resultado="no_recibida"}[1h]))
+            / sum(increase(logistica_entregas_total[1h]))) > 0.3
+          and sum(increase(logistica_entregas_total[1h])) >= 5
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "Más del 30% de las entregas de la última hora no se recibieron"
+          detalle: "Revisar el motivo en el tablero de Logística (entidad ausente, dirección incorrecta...): puede ser un problema de datos de las entidades o de planificación."
+
+      - alert: LatenciaDeLogisticaAlta
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="servicio-logistica", uri!~"/actuator.*"}[5m]))) > 1
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "La API de logística tarda más de 1 s (p95)"
+          detalle: "Revisar las consultas a Mongo en el tablero (mongodb_driver_commands) y las trazas lentas en Zipkin."
+
+      - alert: ErroresDelServidorLogistica
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="servicio-logistica", status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="servicio-logistica"}[5m])) > 0.05
+        for: 5m
+        labels: { severidad: alta }
+        annotations:
+          resumen: "Más del 5% de las respuestas de logística son errores 5xx"
+
+      - alert: LimiteDeLogisticaRechazando
+        expr: sum(rate(logistica_limite_rechazadas_total[5m])) > 0.5
+        for: 2m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "El límite de solicitudes de logística está rechazando más de 1 pedido cada 2 segundos"
+          detalle: "Por categoría en el tablero: si es 'servicio', el broker necesita un límite mayor; si es 'lectura' de un solo usuario, puede ser un abuso."
+
+      - alert: SeguimientoEnVivoCasiLleno
+        expr: logistica_grpc_seguimientos > 180
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "Hay {{ $value }} mapas siguiendo rutas en vivo (el máximo es 200)"
+          detalle: "Al llegar al máximo, los mapas nuevos vuelven a consultar cada 15 segundos. Subir logistica.grpc.flujos-maximos si el servicio tiene memoria."
+
+      - alert: MemoriaHeapAltaLogistica
+        expr: |
+          sum(jvm_memory_used_bytes{job="servicio-logistica", area="heap"})
+            / sum(jvm_memory_max_bytes{job="servicio-logistica", area="heap"}) > 0.9
+        for: 5m
+        labels: { severidad: aviso }
+        annotations:
+          resumen: "La memoria heap de logística supera el 90%"

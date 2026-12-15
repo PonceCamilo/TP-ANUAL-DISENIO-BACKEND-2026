@@ -5,6 +5,8 @@ import jakarta.persistence.EnumType;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionConBienesVencidosException;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionEntregada;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionDadaDeBaja;
+import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCorregida;
+import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.FaltaJustificacionException;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionCambioDeEstado;
 import ar.utn.donatrack.donaciones.models.donacion.eventos.DonacionAsignada;
 import jakarta.persistence.PostUpdate;
@@ -13,23 +15,30 @@ import ar.utn.donatrack.donaciones.models.EntidadPersistible;
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionReservadaException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienIncompatibleConDonacionException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.BienNoEncontradoException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.CorreccionInvalidaException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionConVariosBienesException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoModificableException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesException;
+import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionSinBienesVencidosException;
+import ar.utn.donatrack.donaciones.models.categoria.Categoria;
 import ar.utn.donatrack.donaciones.models.categoria.Subcategoria;
 import ar.utn.donatrack.donaciones.models.donacion.bien.Bien;
 import ar.utn.donatrack.donaciones.models.donacion.estado.EstadoDonacionBase;
 import ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion;
 import ar.utn.donatrack.donaciones.models.entidad.EntidadBeneficiaria;
+import ar.utn.donatrack.donaciones.util.Cantidades;
 import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import jakarta.persistence.CascadeType;
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.OrderBy;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.PostLoad;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
@@ -38,8 +47,10 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -52,6 +63,7 @@ import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion
 import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.EN_DEPOSITO;
 import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.EN_TRASLADO;
 import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.LISTA_PARA_ENTREGAR;
+import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion.VENCIDA;
 
 /**
  * Una donación ya segmentada: pertenece a una única subcategoría y es la unidad
@@ -88,7 +100,9 @@ import static ar.utn.donatrack.donaciones.models.donacion.estado.EstadosDonacion
         @Index(name = "idx_donacion_entidad_fecha", columnList = "id_entidad_beneficiaria, fecha_asignacion"),
         @Index(name = "idx_donacion_subcategoria", columnList = "subcategoria_tipo_normalizado"),
         // Orden de la paginación: más nuevas primero, el id desempata.
-        @Index(name = "idx_donacion_fecha", columnList = "fecha_donacion DESC, id")
+        @Index(name = "idx_donacion_fecha", columnList = "fecha_donacion DESC, id"),
+        // Landing: entregadas en el último mes (Entrega 6).
+        @Index(name = "idx_donacion_entrega", columnList = "fecha_entrega DESC")
 })
 @Getter
 public class Donacion extends EntidadPersistible {
@@ -145,9 +159,35 @@ public class Donacion extends EntidadPersistible {
     @Column(name = "id_seguimiento_logistica")
     protected String idSeguimientoLogistica;
 
+    /**
+     * La ruta de logística que la lleva (Entrega 6): llega con el aviso de inicio de
+     * ruta y sirve para enlazar el mapa de seguimiento desde las pantallas.
+     */
+    @Column(name = "id_ruta_logistica")
+    protected UUID idRutaLogistica;
+
     /** Cuándo se dio de baja; null mientras está vigente (ver BAJA LÓGICA). */
     @Column(name = "fecha_baja")
     protected LocalDateTime fechaBaja;
+
+    /** Por qué se dio de baja (Entrega 7). Las bajas anteriores no lo tienen. */
+    @Column(name = "motivo_baja", length = 500)
+    protected String motivoBaja;
+
+    /**
+     * Cuándo se entregó; null hasta que llega a ENTREGADA. Es el mismo dato que el
+     * cambio de estado del historial, desnormalizado (Entrega 6): la landing pide
+     * las entregadas del último mes y así no hay que unir el historial.
+     */
+    @Column(name = "fecha_entrega")
+    protected LocalDateTime fechaEntrega;
+
+    /** URLs de las fotos de la recepción, en el orden en que llegaron (Entrega 6). */
+    @ElementCollection
+    @CollectionTable(name = "donacion_foto_entrega", joinColumns = @JoinColumn(name = "donacion_id"))
+    @OrderColumn(name = "posicion")
+    @Column(name = "url", length = 2048, nullable = false)
+    protected List<String> fotosEntrega = new ArrayList<>();
 
     /**
      * La asignación que ya está en la base: la que se leyó o la del último
@@ -215,6 +255,31 @@ public class Donacion extends EntidadPersistible {
      * La entrega que informa logística, con la fecha y hora en que ocurrió (no la
      * del aviso): es la que se informa a incentivos.
      */
+    /** La ruta que la lleva, para el mapa de seguimiento. */
+    public void registrarRuta(UUID idRuta) {
+        if (idRuta != null) {
+            this.idRutaLogistica = idRuta;
+        }
+    }
+
+    /**
+     * Qué se dona, en pocas palabras (Entrega 6): "5 kg de Arroz, 2 unidades de
+     * Frazadas". Lo usan los avisos y el pedido a logística.
+     */
+    public String resumen() {
+        String bienes = getBienes().stream()
+                .map(bien -> {
+                    String unidad = bien.getUnidad() == null || bien.getUnidad().isBlank() ? "" : " " + bien.getUnidad();
+                    String que = bien.getDescripcion() != null && !bien.getDescripcion().isBlank()
+                            ? bien.getDescripcion()
+                            : bien.getSubcategoria() != null ? bien.getSubcategoria().getTipo() : "bienes";
+                    return Cantidades.enTexto(bien.getCantidad()) + unidad + " de " + que;
+                })
+                .collect(java.util.stream.Collectors.joining(", "));
+        String texto = bienes.isBlank() ? (getDescripcion() == null ? "una donación" : getDescripcion()) : bienes;
+        return texto.length() > 160 ? texto.substring(0, 157) + "..." : texto;
+    }
+
     public boolean registrarEntrega(LocalDateTime fechaEntrega, String justificacion) {
         if (estaEnEstado(ENTREGADA)) {
             return false;
@@ -243,23 +308,73 @@ public class Donacion extends EntidadPersistible {
         this.estadoNombre = nuevo.nombre();
         historialEstados.add(CambioEstado.de(previo, nuevo, nombreTransicion, justificacion));
         registrarEvento(new DonacionCambioDeEstado(id, previo.nombre(), nuevo.nombre()));
+        if (nuevo.es(EN_DEPOSITO)) {
+            olvidarAsignacionYEnvio();
+        }
         if (nuevo.es(ENTREGADA)) {
+            this.fechaEntrega = cuando;
             registrarEvento(new DonacionEntregada(id, idDonante, idEntidadBeneficiaria, subcategoria, cantidadTotal(),
                     cuando));
         }
     }
 
     /**
+     * Al depósito se vuelve solo desde una entrega fallida, para replanificar desde
+     * cero: la donación ya no es de esa entidad ni viaja en esa ruta. Antes las
+     * conservaba, y la entidad la seguía viendo como suya y el enlace de seguimiento
+     * apuntaba a la ruta vieja.
+     *
+     * Se olvidan la asignación (al guardar, el repositorio descuenta la recepción de
+     * la entidad), el proveedor, el seguimiento y la ruta. Lo que pasó queda en el
+     * historial de estados, que nombra a la entidad al asignar.
+     */
+    private void olvidarAsignacionYEnvio() {
+        this.idEntidadBeneficiaria = null;
+        this.fechaAsignacion = null;
+        this.proveedorLogistica = null;
+        this.idSeguimientoLogistica = null;
+        this.idRutaLogistica = null;
+    }
+
+    /**
+     * Las fotos que cargó la entidad al confirmar la recepción (requisito 12). Las
+     * informa logística en el aviso de entrega exitosa; se guardan solo las URLs y
+     * reemplazan a las anteriores. Sin fotos no cambia nada.
+     */
+    public void registrarFotosDeEntrega(List<String> urls) {
+        if (urls == null || urls.isEmpty()) {
+            return;
+        }
+        fotosEntrega.clear();
+        urls.stream().filter(url -> url != null && !url.isBlank()).map(String::strip).forEach(fotosEntrega::add);
+    }
+
+    /** La foto para mostrar: la primera de la entrega o, si no hay, la de algún bien. */
+    public Optional<String> fotoParaMostrar() {
+        if (!fotosEntrega.isEmpty()) {
+            return Optional.of(fotosEntrega.getFirst());
+        }
+        return bienes.stream().map(Bien::getFoto).filter(foto -> foto != null && !foto.isBlank()).findFirst();
+    }
+
+    /**
      * Baja lógica: la donación queda guardada pero fuera de las consultas, y deja
      * el evento para que los oyentes limpien lo que dependía de ella (su ranking en
      * la bandeja). Dar de baja dos veces no cambia nada.
+     *
+     * Entrega 7: el motivo es obligatorio y queda guardado con la donación ("llegó
+     * rota", "el donante la retiró"). Antes una baja no dejaba ningún rastro de por qué.
      */
-    public void darDeBaja() {
+    public void darDeBaja(String motivo) {
+        if (motivo == null || motivo.isBlank()) {
+            throw new FaltaJustificacionException("Indicá por qué se da de baja la donación: queda registrado.");
+        }
         if (estaDadaDeBaja()) {
             return;
         }
         this.fechaBaja = FechaHoraArgentina.ahora();
-        registrarEvento(new DonacionDadaDeBaja(id));
+        this.motivoBaja = motivo.strip();
+        registrarEvento(new DonacionDadaDeBaja(id, motivoBaja));
     }
 
     public boolean estaDadaDeBaja() {
@@ -307,6 +422,72 @@ public class Donacion extends EntidadPersistible {
         reemplazarBien(bienes.getFirst().getId(), nuevo);
     }
 
+    /** El nombre de la transición con que una corrección queda en el historial. */
+    public static final String CORRECCION_DE_DATOS = "Corrección de datos";
+
+    /**
+     * Entrega 7: corrige lo que se cargó mal, con la donación a la vista en el
+     * depósito (un donante cargó "Abrigo" y eran botellas de agua). Antes solo se
+     * podía corregir un bien sin cambiar la subcategoría, y para lo demás había que
+     * darla de baja y que la persona la cargara de nuevo.
+     *
+     * Reemplaza todos los bienes por los nuevos, que pueden ser de otra subcategoría:
+     * la donación pasa a ser de esa. Las reglas de la segmentación se mantienen (todos
+     * de la misma subcategoría, tipo y vencimiento o estado); si se mezclaron cosas
+     * distintas, primero se reparte y después se corrige cada parte.
+     *
+     * La corrección queda en el historial como un movimiento más, sin cambio de
+     * estado, con cómo estaba antes y el motivo. El evento hace que se descarten las
+     * candidatas calculadas con los datos viejos.
+     */
+    public void corregirDatos(List<Bien> nuevos, String motivo) {
+        if (!estaEnEstado(EN_DEPOSITO)) {
+            throw new DonacionNoModificableException(id, estadoNombre);
+        }
+        if (motivo == null || motivo.isBlank()) {
+            throw new FaltaJustificacionException("Indicá el motivo de la corrección: queda en el historial.");
+        }
+        if (nuevos == null || nuevos.isEmpty()) {
+            throw new DonacionSinBienesException(id);
+        }
+        Bien.ClaveDeSegmentacion clave = nuevos.getFirst().claveDeSegmentacion();
+        if (nuevos.stream().anyMatch(bien -> !bien.claveDeSegmentacion().equals(clave))) {
+            throw new CorreccionInvalidaException("Los bienes de una donación tienen que ser de la misma "
+                    + "subcategoría y tener el mismo vencimiento o estado. Si se mezclaron cosas distintas, "
+                    + "repartí la donación y corregí cada parte.");
+        }
+        Subcategoria anterior = subcategoria;
+        String antes = resumen();
+        Subcategoria nueva = nuevos.getFirst().getSubcategoria();
+        String cambio = anterior != null && !anterior.equals(nueva)
+                ? anterior.getTipo() + " → " + nueva.getTipo() + ". " : "";
+        String justificacion = cambio + "Antes: " + antes + ". Motivo: " + motivo.strip();
+
+        bienes.clear();
+        bienes.addAll(nuevos);
+        this.subcategoria = nueva;
+        historialEstados.add(CambioEstado.de(getEstado(), getEstado(), CORRECCION_DE_DATOS, justificacion));
+        registrarEvento(new DonacionCorregida(id, idDonante));
+    }
+
+    /**
+     * La administración decidió que su subcategoría es la misma que otra existente (por
+     * ejemplo, una propuesta "Agua de coco" que pasa a "Aguas"). Cambia la de la donación
+     * y la de sus bienes en cualquier estado, porque es la misma cosa con otro nombre, y
+     * deja constancia en el historial. Como cambia con qué necesidades coincide, se
+     * descartan las candidatas calculadas antes (DonacionCorregida).
+     */
+    public void cambiarSubcategoria(Subcategoria nueva, String motivo) {
+        if (nueva == null || nueva.estaVacia() || nueva.coincideCon(subcategoria)) {
+            return;
+        }
+        String cambio = (subcategoria == null ? "" : subcategoria.getTipo()) + " → " + nueva.getTipo() + ". ";
+        bienes.forEach(bien -> bien.cambiarSubcategoria(nueva));
+        this.subcategoria = nueva;
+        historialEstados.add(CambioEstado.de(getEstado(), getEstado(), CORRECCION_DE_DATOS, cambio + motivo));
+        registrarEvento(new DonacionCorregida(id, idDonante));
+    }
+
     private int posicionDelBien(UUID idBien) {
         for (int i = 0; i < bienes.size(); i++) {
             if (bienes.get(i).getId().equals(idBien)) {
@@ -325,6 +506,15 @@ public class Donacion extends EntidadPersistible {
                 .map(Bien::vencimiento)
                 .flatMap(Optional::stream)
                 .anyMatch(vencimiento -> vencimiento.isBefore(fecha));
+    }
+
+    /** El vencimiento más viejo de los que ya pasaron a esa fecha; vacío si no venció nada. */
+    public Optional<LocalDate> primerVencimientoPasadoAl(LocalDate fecha) {
+        return bienes.stream()
+                .map(Bien::vencimiento)
+                .flatMap(Optional::stream)
+                .filter(vencimiento -> vencimiento.isBefore(fecha))
+                .min(LocalDate::compareTo);
     }
 
     /** Una donación con bienes vencidos no se asigna ni se le buscan candidatas (422). */
@@ -346,13 +536,50 @@ public class Donacion extends EntidadPersistible {
      * El nombre de la transición se deriva del estado de origen y el de destino
      * ("Cambio manual de EN_DEPOSITO a VENCIDA"): antes lo mandaba el cliente como
      * texto libre y el historial podía decir cualquier cosa.
+     *
+     * Pedir EN_DEPOSITO para una donación que ya está en depósito no cambia nada.
+     * Al devolver una entrega no recibida llegan dos pedidos, en cualquier orden: el
+     * aviso de logística (regreso-deposito, por el broker) y el cambio que hace el
+     * front. Antes, si el aviso llegaba primero, el segundo era una transición
+     * ilegal y la administración veía un error aunque la donación quedaba bien.
+     *
+     * Entrega 7: a VENCIDA solo se pasa si algún bien perecedero ya venció (ver
+     * marcarVencida).
      */
     public void cambiarEstadoManualmente(String estadoDestino, String justificacion) {
         if (ASIGNACION_REALIZADA.equals(estadoDestino)) {
             throw new TransicionReservadaException(estadoDestino,
                     "se llega asignando la donación (PATCH /donaciones/" + id + "/asignar).");
         }
+        if (EN_DEPOSITO.equals(estadoDestino) && estaEnEstado(EN_DEPOSITO)) {
+            return;
+        }
+        if (VENCIDA.equals(estadoDestino) && estaEnEstado(EN_DEPOSITO)) {
+            marcarVencida(justificacion);
+            return;
+        }
         cambiarEstado(estadoDestino, "Cambio manual de " + estadoNombre + " a " + estadoDestino, justificacion);
+    }
+
+    private static final DateTimeFormatter DIA_MES_ANIO = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+
+    /**
+     * Entrega 7: antes se podía marcar como vencida cualquier donación en depósito,
+     * incluso una campera o fideos que vencen en marzo, y el historial registraba algo
+     * falso. Ahora hace falta que algún bien perecedero ya haya pasado su fecha (lo
+     * mismo que la saca del cálculo de candidatas). Si no se da un motivo, el
+     * historial lo completa: "Venció el 02/12/2026".
+     *
+     * Un bien que no sirve por otra razón (roto, en mal estado) no está vencido: se da
+     * de baja. Solo se llega desde el depósito; desde otro estado la máquina de estados
+     * rechaza la transición como siempre.
+     */
+    private void marcarVencida(String justificacion) {
+        LocalDate vencio = primerVencimientoPasadoAl(FechaHoraArgentina.hoy())
+                .orElseThrow(() -> new DonacionSinBienesVencidosException(id));
+        String motivo = justificacion == null || justificacion.isBlank()
+                ? "Venció el " + vencio.format(DIA_MES_ANIO) : justificacion;
+        cambiarEstado(VENCIDA, "Cambio manual de " + estadoNombre + " a " + VENCIDA, motivo);
     }
 
     /**
@@ -383,8 +610,9 @@ public class Donacion extends EntidadPersistible {
     }
 
     /** Suma de las cantidades de sus bienes; es lo que se imputa a las necesidades al entregarla. */
-    public int cantidadTotal() {
-        return bienes.stream().mapToInt(Bien::getCantidad).sum();
+    public BigDecimal cantidadTotal() {
+        return bienes.stream().map(Bien::getCantidad).filter(java.util.Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -403,5 +631,73 @@ public class Donacion extends EntidadPersistible {
     /** Agrega un bien a la donación (la segmentación agrupa los de una misma clave). */
     public void agregarBien(Bien bien) {
         bienes.add(bien);
+    }
+
+    /**
+     * Entrega 6: parte la donación para repartirla entre varias entidades. De cada
+     * bien saca la cantidad pedida y la pone en una donación nueva, de la misma
+     * persona y en depósito; un bien que queda en cero sale de esta. Solo mientras
+     * está en depósito, y las dos partes tienen que quedar con algo.
+     *
+     * Entrega 7: de kilos y litros se pueden separar decimales (2,25 kg), con hasta
+     * 2; de lo que se mide en unidades, solo enteros (no se separa 1,5 silla).
+     */
+    public Donacion dividir(java.util.Map<UUID, BigDecimal> cantidades) {
+        if (!estaEnEstado(EstadosDonacion.EN_DEPOSITO)) {
+            throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                    "Solo se puede dividir una donación en depósito (está en " + estadoNombre + ").");
+        }
+        java.util.Set<UUID> propios = new java.util.HashSet<>();
+        bienes.forEach(bien -> propios.add(bien.getId()));
+        for (UUID idBien : cantidades.keySet()) {
+            if (!propios.contains(idBien)) {
+                throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                        "El bien " + idBien + " no es de esta donación.");
+            }
+        }
+        Donacion parte = new Donacion();
+        parte.idDonante = idDonante;
+        parte.subcategoria = subcategoria;
+        parte.descripcion = descripcion;
+        parte.fechaDonacion = fechaDonacion;
+        List<Bien> vacios = new ArrayList<>();
+        for (Bien bien : bienes) {
+            BigDecimal pedida = cantidades.get(bien.getId());
+            if (pedida == null || pedida.signum() == 0) {
+                continue;
+            }
+            String nombre = bien.getDescripcion() != null ? bien.getDescripcion()
+                    : bien.getSubcategoria() != null ? bien.getSubcategoria().getTipo() : "el bien";
+            if (!Categoria.Unidades.aceptaCantidad(bien.getUnidad(), pedida)) {
+                throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                        "De \"" + nombre + "\" se separan unidades enteras: no se puede separar "
+                                + Cantidades.enTexto(pedida) + ".");
+            }
+            if (!Cantidades.tieneDecimalesPermitidos(pedida)) {
+                throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                        "La cantidad a separar de \"" + nombre + "\" admite hasta " + Cantidades.DECIMALES
+                                + " decimales.");
+            }
+            if (pedida.signum() < 0 || pedida.compareTo(bien.getCantidad()) > 0) {
+                throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                        "La cantidad a separar de \"" + nombre + "\" tiene que ser mayor que 0 y como mucho "
+                                + Cantidades.enTexto(bien.getCantidad()) + ".");
+            }
+            parte.agregarBien(bien.copiaCon(pedida));
+            bien.setCantidad(bien.getCantidad().subtract(pedida));
+            if (bien.getCantidad().signum() == 0) {
+                vacios.add(bien);
+            }
+        }
+        if (parte.bienes.isEmpty()) {
+            throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                    "Indicá cuánto de algún bien pasa a la donación nueva.");
+        }
+        if (vacios.size() == bienes.size()) {
+            throw new ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DivisionInvalidaException(
+                    "Tiene que quedar algo en la donación original: para mandar todo a otra entidad, asignala entera.");
+        }
+        bienes.removeAll(vacios);
+        return parte;
     }
 }

@@ -25,7 +25,7 @@ máquina local y probar tres flujos:
 ## 0. Requisitos previos
 
 - **Java 21** y **Maven**.
-- **Postman** (o cualquier cliente REST). La colección está en `donatrack/postman/`.
+- Un cliente HTTP: curl, el navegador o Swagger del servicio.
 
 Todos los servicios se levantan igual: `cd donatrack/servicio-<nombre>` y `mvn spring-boot:run`.
 
@@ -39,6 +39,25 @@ Todos los servicios se levantan igual: `cd donatrack/servicio-<nombre>` y `mvn s
 | servicio-incentivos | 8083 | A, aviso de donación exitosa |
 
 También se puede levantar todo junto con `docker compose up --build` desde `donatrack/`.
+
+### Token (desde la Entrega 6)
+
+Los endpoints de `servicio-logistica` piden el JWT del Servicio de
+Autenticación (puerto 8088). Para probar a mano:
+
+1. Ingresar con la cuenta de administración: **POST**
+   `http://localhost:8088/api/autenticacion/ingreso` con
+   `{"email": "...", "password": "...", "rol": "ADMINISTRADOR"}` (la cuenta la crean
+   `AUTH_ADMINISTRADOR_EMAIL` y `AUTH_ADMINISTRADOR_PASSWORD`).
+2. Copiar `accessToken` y mandarlo en cada pedido como
+   `Authorization: Bearer <accessToken>`.
+
+Quién puede qué: la administración maneja la flota y la planificación; el chofer
+inicia su ruta, informa la ubicación y marca entregas no recibidas; la entidad
+beneficiaria confirma **sus** entregas (con URLs de fotos) y sigue el camión. El
+broker planifica con la clave entre servicios (`X-DonaTrack-Servicio`). Sin token
+se puede usar el callback de planificación (usa su token de correlación), el
+proveedor de ruteo simulado (`/ruteo/planificar`), `/actuator/health` y Swagger.
 
 ---
 
@@ -130,7 +149,7 @@ existir en Donaciones para no obtener un error.
 
 ### 2.3 Qué tenés que ver
 
-1. **En Postman:** `200 OK` (rápido, no se cuelga). El body de respuesta va vacío.
+1. **En la respuesta:** `200 OK` (rápido, no se cuelga). El body va vacío.
 2. **En la consola de Logística:**
 
    ```text
@@ -198,7 +217,7 @@ depender de un servidor externo, hay un **mock** dentro de la misma app
 
 ### Qué tenés que ver
 
-1. **En Postman:** `200 OK` con el lote planificado: `estado: "COMPLETADO"` y, dentro de
+1. **En la respuesta:** `200 OK` con el lote planificado: `estado: "COMPLETADO"` y, dentro de
    `rutas`, el camión con sus paradas y las entregas creadas (en `LISTO_PARA_ENTREGAR`).
 2. **En la consola de Logística:** el log del mock:
 

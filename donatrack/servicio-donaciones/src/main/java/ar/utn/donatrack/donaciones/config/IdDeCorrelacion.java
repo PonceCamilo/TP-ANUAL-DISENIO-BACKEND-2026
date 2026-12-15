@@ -27,6 +27,13 @@ import java.util.regex.Pattern;
  *
  * Un id recibido que no tiene la forma esperada se reemplaza: va a los logs y no
  * puede traer saltos de línea ni texto arbitrario.
+ *
+ * Desde la Entrega 7 también hay trazas (traceId y spanId de Micrometer y Brave, que
+ * viajan en traceparent y se ven en Zipkin). Las dos cosas conviven a propósito: el
+ * traceId une los tramos de un pedido entre servicios, pero lo genera el servidor y
+ * no se le devuelve a quien llama, y sin Zipkin no se ve. El id de correlación sí
+ * vuelve en la respuesta (quien reporta un error puede darlo) y sirve aunque no
+ * haya trazas, por ejemplo con el compose principal solo. Los logs llevan los dos.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)

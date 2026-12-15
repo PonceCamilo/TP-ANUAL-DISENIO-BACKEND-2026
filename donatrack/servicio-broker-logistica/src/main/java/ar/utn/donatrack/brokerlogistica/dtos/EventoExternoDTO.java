@@ -3,6 +3,7 @@ package ar.utn.donatrack.brokerlogistica.dtos;
 import jakarta.validation.constraints.NotBlank;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * Webhook de servicio-logistica-externa (su formato propio).
@@ -15,5 +16,6 @@ public record EventoExternoDTO(
         String vehiculo,
         String motivo,
         String trackingUrl,
-        LocalDateTime ocurridoEn) {
+        LocalDateTime ocurridoEn,
+        List<String> fotos) {
 }

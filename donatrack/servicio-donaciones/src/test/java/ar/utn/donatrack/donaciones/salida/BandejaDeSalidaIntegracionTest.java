@@ -1,5 +1,8 @@
 package ar.utn.donatrack.donaciones.salida;
 
+import ar.utn.donatrack.donaciones.seguridad.SeguridadDePrueba;
+import org.springframework.context.annotation.Import;
+
 import java.time.Duration;
 import java.time.Clock;
 import java.util.List;
@@ -44,6 +47,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:bandeja_salida;DB_CLOSE_DELAY=-1;MODE=PostgreSQL")
 @AutoConfigureMockMvc
+@Import(SeguridadDePrueba.class)
 @DisplayName("Integración: bandeja de salida (outbox)")
 class BandejaDeSalidaIntegracionTest {
 
@@ -101,7 +105,7 @@ class BandejaDeSalidaIntegracionTest {
         UUID idEntidad = UUID.fromString(enviar(post("/entidades").contentType(MediaType.APPLICATION_JSON).content(entidad))
                 .get("id").asText());
         String donacion = """
-                {"idDonante":"%s","descripcion":"Colecta","bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg"}]}
+                {"idDonante":"%s","descripcion":"Colecta","bienes":[{"subcategoria":"Arroz","cantidad":5,"unidad":"kg","fechaVencimiento":"2099-12-31"}]}
                 """.formatted(idDonante);
         UUID idDonacion = UUID.fromString(enviar(post("/donaciones").contentType(MediaType.APPLICATION_JSON)
                 .content(donacion)).get(0).get("id").asText());

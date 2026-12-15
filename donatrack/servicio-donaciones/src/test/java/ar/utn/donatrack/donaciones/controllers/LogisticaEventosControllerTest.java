@@ -1,10 +1,14 @@
 package ar.utn.donatrack.donaciones.controllers;
 
+import ar.utn.donatrack.donaciones.seguridad.SeguridadDePrueba;
+import org.springframework.context.annotation.Import;
+
 import ar.utn.donatrack.donaciones.exceptions.cambioEstadosExceptions.TransicionDeEstadoIlegalException;
 import ar.utn.donatrack.donaciones.exceptions.donacionesExceptions.DonacionNoEncontradaException;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorEntregaExitosa;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorEntregaFallida;
 import ar.utn.donatrack.donaciones.services.logistica.ManejadorInicioDeRuta;
+import ar.utn.donatrack.donaciones.services.logistica.ManejadorRegresoADeposito;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -38,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 400 en vez de procesarse a medias.
  */
 @WebMvcTest(LogisticaEventosController.class)
+@Import(SeguridadDePrueba.class)
 @DisplayName("LogisticaEventosController - contrato HTTP de /logistica/eventos")
 class LogisticaEventosControllerTest {
 
@@ -49,6 +54,8 @@ class LogisticaEventosControllerTest {
 
     @MockitoBean
     private ManejadorInicioDeRuta inicioDeRuta;
+    @MockitoBean
+    private ManejadorRegresoADeposito regresoADeposito;
 
     @MockitoBean
     private ManejadorEntregaExitosa entregaExitosa;

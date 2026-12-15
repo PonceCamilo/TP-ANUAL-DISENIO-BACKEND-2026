@@ -8,8 +8,10 @@ import ar.utn.donatrack.notificaciones.interfaces.services.NotificacionServiceIn
 import ar.utn.donatrack.notificaciones.interfaces.services.NotificadorInterface;
 import ar.utn.donatrack.notificaciones.model.EstadoNotificacion;
 import ar.utn.donatrack.notificaciones.model.Notificacion;
+import ar.utn.donatrack.notificaciones.observabilidad.NotificacionProcesada;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -28,8 +30,19 @@ public class NotificacionService implements NotificacionServiceInterface {
 
     private final NotificacionRepositoryInterface repositorio;
     private final NotificadorFactory notificadorFactory;
+    // Entrega 7: avisa "esta notificación terminó de procesarse" sin conocer quién escucha
+    // (métricas, suscriptores gRPC). Los listeners corren acá mismo y no lanzan excepciones.
+    private final ApplicationEventPublisher eventos;
 
     public void enviar(SolicitudNotificacionDto solicitud) {
+        procesar(solicitud);
+    }
+
+    /**
+     * Igual que enviar() pero devuelve cómo quedó la notificación. Lo usa gRPC, que
+     * responde con el id y el estado; REST y la cola siguen usando enviar().
+     */
+    public Notificacion procesar(SolicitudNotificacionDto solicitud) {
         // La solicitud trae el medio como String; la factory lo traduce al
         // MedioNotificacion concreto para que el dominio siga tipado (Strategy/Factory).
         NotificadorInterface notificador = notificadorFactory.obtenerPara(solicitud.medio());
@@ -47,10 +60,15 @@ public class NotificacionService implements NotificacionServiceInterface {
         repositorio.guardar(notificacion);
 
         // El notificador (Template Method) actualiza el estado a ENVIADA o FALLIDA.
+        long inicio = System.nanoTime();
         notificador.enviar(notificacion);
+        long duracion = System.nanoTime() - inicio;
 
         repositorio.guardar(notificacion);
         log.info("Notificación {} registrada con estado: {}", notificacion.getId(), notificacion.getEstado());
+
+        eventos.publishEvent(NotificacionProcesada.de(notificacion, duracion));
+        return notificacion;
     }
 
     public List<Notificacion> obtenerTodas() {
@@ -63,5 +81,42 @@ public class NotificacionService implements NotificacionServiceInterface {
             throw new NotificacionNoEncontradaException(id);
         }
         return notificacion;
+    }
+
+    /** Marca una notificación puntual como leída (ej. la abrieron desde un link directo). */
+    public void marcarLeida(UUID id) {
+        Notificacion notificacion = obtenerPorId(id);
+        notificacion.marcarLeida();
+        repositorio.guardar(notificacion);
+    }
+
+    /**
+     * Marca como leídas todas las notificaciones pendientes de un conjunto de
+     * destinatarios (ej. el usuario abrió la pantalla de notificaciones: todo
+     * lo que tenía sin leer pasa a leído de una vez).
+     */
+    public org.springframework.data.domain.Page<Notificacion> buscar(List<String> destinatarios, int pagina, int tamanio) {
+        if (pagina < 1) {
+            throw new IllegalArgumentException("Las páginas empiezan en 1.");
+        }
+        if (tamanio < 1 || tamanio > 100) {
+            throw new IllegalArgumentException("El tamaño de página tiene que estar entre 1 y 100.");
+        }
+        return repositorio.buscarPagina(destinatarios,
+                org.springframework.data.domain.PageRequest.of(pagina - 1, tamanio));
+    }
+
+    public long contarNoLeidas(List<String> destinatarios) {
+        return repositorio.contarNoLeidas(destinatarios);
+    }
+
+    public void marcarLeidas(List<String> destinatarios) {
+        List<Notificacion> notificaciones = repositorio.buscarPorDestinatarios(destinatarios);
+        for (Notificacion notificacion : notificaciones) {
+            if (!notificacion.isLeida()) {
+                notificacion.marcarLeida();
+                repositorio.guardar(notificacion);
+            }
+        }
     }
 }

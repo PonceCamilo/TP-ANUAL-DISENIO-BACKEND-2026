@@ -2,14 +2,16 @@ package ar.utn.donatrack.donaciones.exceptions;
 
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import ar.utn.donatrack.donaciones.dtos.response.ErrorResponseDTO;
-import ar.utn.donatrack.donaciones.util.FechaHoraArgentina;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -64,6 +66,37 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ServicioNoDisponibleException.class)
     public ResponseEntity<ErrorResponseDTO> servicioNoDisponible(ServicioNoDisponibleException ex) {
         return responder(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+    }
+
+    /**
+     * La base de datos no responde (Entrega 7): no se pudo abrir la transacción u
+     * obtener una conexión. No es un error del pedido sino una falta pasajera del
+     * servicio, como cuando no responde otro servicio: 503, y quien llama puede
+     * reintentar. Antes caía en el manejador general y respondía 500.
+     */
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
+    public ResponseEntity<ErrorResponseDTO> baseNoDisponible(Exception ex) {
+        log.error("[BASE] No se pudo usar la base de datos: {}", ex.getMessage());
+        return responder(HttpStatus.SERVICE_UNAVAILABLE,
+                "El servicio no puede acceder a sus datos en este momento. Probá de nuevo en unos minutos.");
+    }
+
+    /**
+     * Quien llama tiene un token válido pero pide algo que no le corresponde
+     * (Entrega 6): los datos de otra persona, una donación ajena.
+     */
+    @ExceptionHandler(AccesoDenegadoException.class)
+    public ResponseEntity<ErrorResponseDTO> accesoDenegado(AccesoDenegadoException ex) {
+        return responder(HttpStatus.FORBIDDEN, ex.getMessage());
+    }
+
+    /**
+     * El mismo caso, cuando lo detecta Spring Security dentro del controller. Sin
+     * este manejador caería en errorInesperado y respondería 500 en vez de 403.
+     */
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ErrorResponseDTO> accesoDenegadoPorSpring(AccessDeniedException ex) {
+        return responder(HttpStatus.FORBIDDEN, "No tenés permiso para hacer esta operación.");
     }
 
     // ── Errores de Spring y de la base ──────────────────────────────────────
@@ -155,11 +188,6 @@ public class GlobalExceptionHandler {
     }
 
     private static ErrorResponseDTO cuerpo(HttpStatus status, String mensaje) {
-        return ErrorResponseDTO.builder()
-                .timestamp(FechaHoraArgentina.ahora())
-                .status(status.value())
-                .error(status.getReasonPhrase())
-                .message(mensaje)
-                .build();
+        return ErrorResponseDTO.de(status, mensaje);
     }
 }

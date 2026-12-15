@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -58,7 +59,7 @@ class EntidadBeneficiariaTest {
         NecesidadExtraordinaria necesidad = new NecesidadExtraordinaria();
         necesidad.setNombre(nombre);
         necesidad.setDescripcion(descripcion);
-        necesidad.setCantidadObjetivo(100);
+        necesidad.setCantidadObjetivo(BigDecimal.valueOf(100));
         return necesidad;
     }
 
@@ -165,38 +166,53 @@ class EntidadBeneficiariaTest {
         @Test
         @DisplayName("Llena las necesidades compatibles en orden, cada una hasta su objetivo")
         void llenaEnOrden() {
-            int imputado = entidad.recibirDonacion(new Subcategoria("arroz"), 130, durante);
+            BigDecimal imputado = entidad.recibirDonacion(new Subcategoria("arroz"), BigDecimal.valueOf(130), durante);
 
-            assertThat(imputado).isEqualTo(130);
-            assertThat(arroz.getCantidadRecibida()).isEqualTo(100);
-            assertThat(masArroz.getCantidadRecibida()).isEqualTo(30);
+            assertThat(imputado).isEqualByComparingTo("130");
+            assertThat(arroz.getCantidadRecibida()).isEqualByComparingTo("100");
+            assertThat(masArroz.getCantidadRecibida()).isEqualByComparingTo("30");
+        }
+
+        @Test
+        @DisplayName("Con decimales: 4,5 kg entre dos necesidades a las que les faltan 2,25 a cada una")
+        void repartoConDecimales() {
+            arroz.recibir(new BigDecimal("97.75"), durante);
+            masArroz.recibir(new BigDecimal("97.75"), durante);
+
+            BigDecimal imputado = entidad.recibirDonacion(new Subcategoria("arroz"), new BigDecimal("4.5"), durante);
+
+            assertThat(imputado).isEqualByComparingTo("4.5");
+            assertThat(arroz.getCantidadRecibida()).isEqualByComparingTo("100");
+            assertThat(masArroz.getCantidadRecibida()).isEqualByComparingTo("100");
+            assertThat(arroz.estaSatisfechaAl(durante)).isTrue();
+            assertThat(masArroz.faltanteAl(durante)).isZero();
         }
 
         @Test
         @DisplayName("Si sobra después de cubrir todas, el excedente queda en la última")
         void excedenteEnLaUltima() {
-            entidad.recibirDonacion(new Subcategoria("arroz"), 250, durante);
+            entidad.recibirDonacion(new Subcategoria("arroz"), BigDecimal.valueOf(250), durante);
 
-            assertThat(arroz.getCantidadRecibida()).isEqualTo(100);
-            assertThat(masArroz.getCantidadRecibida()).isEqualTo(150);
+            assertThat(arroz.getCantidadRecibida()).isEqualByComparingTo("100");
+            assertThat(masArroz.getCantidadRecibida()).isEqualByComparingTo("150");
         }
 
         @Test
         @DisplayName("Las satisfechas no reciben más: va a la siguiente abierta")
         void saltaLasSatisfechas() {
-            arroz.recibir(100, durante);
+            arroz.recibir(BigDecimal.valueOf(100), durante);
 
-            entidad.recibirDonacion(new Subcategoria("arroz"), 40, durante);
+            entidad.recibirDonacion(new Subcategoria("arroz"), BigDecimal.valueOf(40), durante);
 
-            assertThat(arroz.getCantidadRecibida()).isEqualTo(100);
-            assertThat(masArroz.getCantidadRecibida()).isEqualTo(40);
+            assertThat(arroz.getCantidadRecibida()).isEqualByComparingTo("100");
+            assertThat(masArroz.getCantidadRecibida()).isEqualByComparingTo("40");
         }
 
         @Test
         @DisplayName("Sin necesidades abiertas compatibles no se imputa nada")
         void sinCompatibles() {
-            assertThat(entidad.recibirDonacion(new Subcategoria("bicicletas"), 10, durante)).isZero();
-            assertThat(entidad.recibirDonacion(new Subcategoria("arroz"), 10, LocalDate.of(2026, 10, 1))).isZero();
+            assertThat(entidad.recibirDonacion(new Subcategoria("bicicletas"), BigDecimal.valueOf(10), durante)).isZero();
+            assertThat(entidad.recibirDonacion(new Subcategoria("arroz"), BigDecimal.valueOf(10), LocalDate.of(2026, 10, 1))).isZero();
             assertThat(arroz.getCantidadRecibida()).isZero();
         }
     }

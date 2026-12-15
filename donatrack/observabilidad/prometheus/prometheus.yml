@@ -1,0 +1,75 @@
+# De dónde se leen las métricas y qué reglas de alerta se evalúan.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alertas.yml
+  - /etc/prometheus/alertas-incentivos.yml
+  - /etc/prometheus/alertas-donaciones.yml
+
+# Las alertas activas van a Alertmanager, que avisa por mail las críticas y altas.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: servicio-notificaciones
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-notificaciones:8089"]
+        labels:
+          servicio: notificaciones
+
+  # Servicio de Donaciones
+  - job_name: servicio-donaciones
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-donaciones:8089"]
+        labels:
+          servicio: donaciones
+
+  # Servicio de Logística: Actuator en el 8090, solo dentro de la red de Docker. Además de
+  # JVM, HTTP y el pool de Mongo, trae las métricas de negocio (logistica_*): entregas,
+  # rutas, camiones por estado y hace cuánto no reporta cada camión en ruta.
+  - job_name: servicio-logistica
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-logistica:8090"]
+        labels:
+          servicio: logistica
+
+  # Broker de logística: lo que recibe (http_server_requests) y lo que reenvía a Donaciones
+  # y a cada proveedor (http_client_requests).
+  - job_name: servicio-broker-logistica
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-broker-logistica:8091"]
+        labels:
+          servicio: broker-logistica
+
+  # RabbitMQ: profundidad de la cola de notificaciones (si crece, el consumidor no da abasto o está caído).
+  - job_name: rabbitmq
+    metrics_path: /metrics/detailed
+    params:
+      family: ["queue_coarse_metrics"]
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+
+  - job_name: servicio-incentivos
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["servicio-incentivos:8093"]
+        labels:
+          servicio: incentivos
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Alertmanager
+  # (si se cae, las alertas se siguen viendo en Prometheus pero no se avisan).
+  - job_name: alertmanager
+    static_configs:
+      - targets: ["alertmanager:9093"]

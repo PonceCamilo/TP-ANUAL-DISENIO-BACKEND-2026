@@ -17,11 +17,30 @@ public class DonacionResponseDTO {
     private final String descripcion;
     private final LocalDateTime fechaDonacion;
     private final String subcategoria;
+    /** Categoría deducida de la subcategoría (ver GET /publico/categorias): ALIMENTOS, ROPA, OTROS… */
+    private final String categoria;
+    /**
+     * Si la subcategoría la escribió la persona donante con "Otro" y espera que la
+     * administración la apruebe o la unifique con una existente (se muestra como "Otro").
+     */
+    private final boolean subcategoriaPropuesta;
     private final String estado;
 
     /** Proveedor de logística que tomó la entrega y su id de seguimiento; null si todavía no se despachó. */
     private final ProveedorLogistica proveedorLogistica;
     private final String idSeguimientoLogistica;
+    private final UUID idRutaLogistica;
+
+    /** Cuándo se entregó; null si todavía no llegó a ENTREGADA (Entrega 6). */
+    private final LocalDateTime fechaEntrega;
+    /** URLs de las fotos que cargó la entidad al recibirla; vacía si no hay (Entrega 6). */
+    private final List<String> fotosEntrega;
+
+    /**
+     * Si algún bien perecedero ya pasó su fecha (Entrega 7). Solo entonces se puede
+     * pasar a VENCIDA; así el front no tiene que calcular fechas.
+     */
+    private final boolean tieneBienesVencidos;
 
     private final List<BienResponseDTO> bienes;
     private final List<CambioEstadoResponseDTO> historialEstados;

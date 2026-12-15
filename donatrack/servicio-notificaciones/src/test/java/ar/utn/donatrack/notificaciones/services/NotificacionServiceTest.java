@@ -9,6 +9,7 @@ import ar.utn.donatrack.notificaciones.model.EstadoNotificacion;
 import ar.utn.donatrack.notificaciones.model.Notificacion;
 import ar.utn.donatrack.notificaciones.model.medios.Email;
 import ar.utn.donatrack.notificaciones.model.medios.Sms;
+import ar.utn.donatrack.notificaciones.observabilidad.NotificacionProcesada;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 import java.util.UUID;
@@ -39,11 +41,14 @@ class NotificacionServiceTest {
     @Mock
     private NotificadorInterface notificador;
 
+    @Mock
+    private ApplicationEventPublisher eventos;
+
     private NotificacionService servicio;
 
     @BeforeEach
     void prepararEscenario() {
-        servicio = new NotificacionService(repositorio, notificadorFactory);
+        servicio = new NotificacionService(repositorio, notificadorFactory, eventos);
     }
 
     private SolicitudNotificacionDto solicitud(String destinatario, String mensaje, String medio) {
@@ -64,6 +69,21 @@ class NotificacionServiceTest {
 
             verify(notificador).enviar(any(Notificacion.class));
             verify(repositorio, times(2)).guardar(any(Notificacion.class));
+        }
+
+        @Test
+        @DisplayName("procesar devuelve la notificación y publica el evento de finalización")
+        void procesaYPublicaEvento() {
+            when(notificadorFactory.obtenerPara("EMAIL")).thenReturn(notificador);
+            when(notificador.getMedio()).thenReturn(new Email());
+            ArgumentCaptor<NotificacionProcesada> evento =
+                    ArgumentCaptor.forClass(NotificacionProcesada.class);
+
+            Notificacion resultado = servicio.procesar(solicitud("ana@mail.com", "Hola!", "EMAIL"));
+
+            verify(eventos).publishEvent(evento.capture());
+            assertThat(evento.getValue().id()).isEqualTo(resultado.getId());
+            assertThat(evento.getValue().estado()).isEqualTo(resultado.getEstado());
         }
 
         @Test

@@ -71,6 +71,13 @@ public class Notificacion {
     @Column(name = "estado", nullable = false)
     private EstadoNotificacion estado;
 
+    /** Si el destinatario ya la vio en la pantalla de notificaciones. */
+    // Entrega 6: con valor por defecto, así ddl-auto=update puede agregar la
+    // columna a una tabla que ya tiene notificaciones.
+    @Column(name = "leida", nullable = false, columnDefinition = "boolean default false")
+    @Builder.Default
+    private boolean leida = false;
+
     @Column(name = "fecha_creacion")
     private LocalDateTime fechaCreacion;
 
@@ -120,6 +127,11 @@ public class Notificacion {
         marcarFallida();
         this.motivoFallo = motivo == null ? null
                 : motivo.substring(0, Math.min(motivo.length(), 500));
+    }
+
+    /** Marca la notificación como leída por su destinatario. */
+    public void marcarLeida() {
+        this.leida = true;
     }
 
     /**

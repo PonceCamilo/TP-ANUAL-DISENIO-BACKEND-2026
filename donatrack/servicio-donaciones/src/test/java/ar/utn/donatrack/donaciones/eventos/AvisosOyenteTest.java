@@ -19,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -140,10 +141,10 @@ class AvisosOyenteTest {
             when(donaciones.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
             when(donantes.buscarPorId(idDonante)).thenReturn(Optional.of(donanteConEmail("juan@example.com")));
 
-            oyente.alEntregarse(new DonacionEntregada(donacion.getId(), idDonante, null, new Subcategoria("arroz"), 5,
+            oyente.alEntregarse(new DonacionEntregada(donacion.getId(), idDonante, null, new Subcategoria("arroz"), BigDecimal.valueOf(5),
                     entrega));
 
-            verify(incentivos).notificarDonacionExitosa(donacion, "juan@example.com", "EMAIL", entrega);
+            verify(incentivos).notificarDonacionExitosa(donacion, "Juan", "juan@example.com", "EMAIL", entrega);
         }
 
         @Test
@@ -153,8 +154,8 @@ class AvisosOyenteTest {
             when(donaciones.buscarPorId(donacion.getId())).thenReturn(Optional.of(donacion));
             when(donantes.buscarPorId(idDonante)).thenReturn(Optional.of(donanteConEmail(null)));
 
-            oyente.alEntregarse(new DonacionEntregada(donacion.getId(), idDonante, null, null, 0, entrega));
-            oyente.alEntregarse(new DonacionEntregada(donacion.getId(), null, null, null, 0, entrega));
+            oyente.alEntregarse(new DonacionEntregada(donacion.getId(), idDonante, null, null, BigDecimal.valueOf(0), entrega));
+            oyente.alEntregarse(new DonacionEntregada(donacion.getId(), null, null, null, BigDecimal.valueOf(0), entrega));
 
             verifyNoInteractions(incentivos);
         }
@@ -172,7 +173,7 @@ class AvisosOyenteTest {
 
             oyente.alRegistrarse(new DonacionesRegistradas(idDonante, 3, List.of("arroz", "ropa"), cuando));
 
-            verify(incentivos).notificarDonacionRegistrada(idDonante, "juan@example.com", "EMAIL", 3,
+            verify(incentivos).notificarDonacionRegistrada(idDonante, "Juan", "juan@example.com", "EMAIL", 3,
                     List.of("arroz", "ropa"), cuando);
         }
 
